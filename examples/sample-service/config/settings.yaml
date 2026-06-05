@@ -1,0 +1,14 @@
+# Default configuration (overridden by environment variables at runtime).
+service:
+  name: sample-service
+  port: 8080
+
+cache:
+  ttl_seconds: 300
+
+queue:
+  name: note_events
+  durable: true
+
+database:
+  pool_size: 5

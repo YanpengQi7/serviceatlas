@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "serviceatlas"
+version = "0.1.0"
+description = "AI SRE knowledge compiler: runbooks, dependency maps, and PR reliability impact from your repo."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "ServiceAtlas contributors" }]
+keywords = ["sre", "reliability", "runbook", "observability", "llm", "devops", "pull-request"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Software Development :: Documentation",
+]
+dependencies = [
+    "typer>=0.12",
+    "openai>=1.40",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.urls]
+Homepage = "https://github.com/your-org/serviceatlas"
+Repository = "https://github.com/your-org/serviceatlas"
+
+[project.scripts]
+serviceatlas = "serviceatlas.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["serviceatlas"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+# B008: Typer uses function calls (typer.Option/Argument) in argument defaults by design.
+ignore = ["E501", "B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,25 @@
+# ServiceAtlas state (generated)
+.serviceatlas/
+
+# Generated docs in working/test repos (the curated example is force-added below)
+docs/service-atlas/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Keep the curated example output (it is hand-curated, not generated locally)
+!examples/sample-service/sample-output/
