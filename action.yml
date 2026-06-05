@@ -1,0 +1,90 @@
+name: "ServiceAtlas Reliability Impact"
+description: "Analyse a pull request's production-reliability impact and surface a source-grounded report."
+branding:
+  icon: "shield"
+  color: "orange"
+
+inputs:
+  path:
+    description: "Repository root to analyse."
+    required: false
+    default: "."
+  base-ref:
+    description: "Git ref to diff against. Defaults to the PR base branch (or HEAD~1)."
+    required: false
+    default: ""
+  openai-api-key:
+    description: "OpenAI API key. If omitted, runs in deterministic mock mode (signal detection, blast radius, and citations are still real)."
+    required: false
+    default: ""
+  model:
+    description: "Model name for live generation."
+    required: false
+    default: "gpt-4.1-mini"
+  python-version:
+    description: "Python version to run ServiceAtlas with."
+    required: false
+    default: "3.12"
+
+outputs:
+  report-path:
+    description: "Path to the generated pr-impact.md (may not exist if there were no changes)."
+    value: ${{ steps.run.outputs.report-path }}
+  changed:
+    description: "'true' if a report was generated, else 'false'."
+    value: ${{ steps.run.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install ServiceAtlas
+      shell: bash
+      run: pip install "${{ github.action_path }}"
+
+    - name: Run reliability impact
+      id: run
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        SERVICEATLAS_MODEL: ${{ inputs.model }}
+        GITHUB_BASE_REF: ${{ github.base_ref }}
+      run: |
+        set -euo pipefail
+
+        # Resolve the base ref to diff against.
+        BASE="$INPUT_BASE_REF"
+        if [ -z "$BASE" ]; then
+          if [ -n "${GITHUB_BASE_REF:-}" ]; then
+            git fetch --no-tags --depth=1000 origin "$GITHUB_BASE_REF" || git fetch origin "$GITHUB_BASE_REF"
+            BASE="origin/$GITHUB_BASE_REF"
+          else
+            BASE="HEAD~1"
+          fi
+        fi
+        echo "Diffing against: $BASE"
+
+        # No API key -> deterministic mock mode (still real detection + citations).
+        if [ -z "${OPENAI_API_KEY:-}" ]; then
+          export SERVICEATLAS_LLM=mock
+          echo "No OPENAI_API_KEY set; running in deterministic mock mode."
+        fi
+
+        serviceatlas init "$INPUT_PATH"
+        serviceatlas scan "$INPUT_PATH"
+        serviceatlas impact --since "$BASE" --path "$INPUT_PATH"
+
+        REPORT="$INPUT_PATH/docs/service-atlas/pr-impact.md"
+        if [ -f "$REPORT" ]; then
+          echo "report-path=$REPORT" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "report-path=" >> "$GITHUB_OUTPUT"
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+        fi

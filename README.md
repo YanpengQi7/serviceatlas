@@ -101,6 +101,40 @@ SERVICEATLAS_LLM=mock serviceatlas generate
 | `SERVICEATLAS_LLM` | — | Set to `mock` for deterministic offline output |
 | `SERVICEATLAS_TEMPERATURE` | `0.1` | Sampling temperature |
 
+## GitHub Action
+
+Run ServiceAtlas on every pull request and have it post a reliability-impact
+report as a sticky PR comment:
+
+```yaml
+# .github/workflows/pr-impact.yml
+name: PR Reliability Impact
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  impact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: sa
+        uses: YanpengQi7/serviceatlas@main
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}   # optional
+      # ...then post steps.sa.outputs.report-path as a comment
+```
+
+The action computes the diff against the PR base branch, detects the changed
+reliability-sensitive lines and blast radius **deterministically**, and (if
+`OPENAI_API_KEY` is set) adds LLM risk reasoning on top. Without a key it runs in
+mock mode — detection, blast radius, and citations are still real. See
+[`action.yml`](action.yml) and [`.github/workflows/pr-impact.yml`](.github/workflows/pr-impact.yml).
+
+> Note: PRs from forks receive a read-only token (and no secrets), so the comment
+> step is skipped for them — a GitHub security default.
+
 ## Example Output
 
 See [`examples/sample-service`](examples/sample-service) for a small realistic
@@ -135,9 +169,9 @@ Repo Scanner  ->  Reliability Signal Extractor  ->  Dependency Graph Builder
 
 ## Roadmap
 
-- GitHub Action: comment the reliability impact report on PRs
 - Deeper IaC parsing (Helm values, Terraform resources) and alert-rule detection
 - `serviceatlas.toml` configuration
+- Publish to PyPI + a tagged Marketplace action release
 
 ## Contributing
 
