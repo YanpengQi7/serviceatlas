@@ -38,6 +38,11 @@ KIND_LABELS = {
     "queue_consumer": "Queue consumer",
     "external_http": "External HTTP dependency",
     "error_handling": "Error handling",
+    "metric": "Metric / instrumentation",
+    "log": "Logging",
+    "trace": "Tracing / span",
+    "alert_rule": "Alert rule",
+    "dashboard": "Dashboard",
 }
 
 MAX_FILE_CHUNKS = 10

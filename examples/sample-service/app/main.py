@@ -9,6 +9,7 @@ from app.cache import Cache
 from app.config import load_settings
 from app.db import Database
 from app.queue import QueueProducer
+from app.telemetry import logger, note_read_latency_seconds, notes_requests_total
 
 settings = load_settings()
 db = Database(settings.database_url)
@@ -26,16 +27,21 @@ def health() -> dict:
 
 
 @app.get("/notes/{note_id}")
+@note_read_latency_seconds.time()
 def get_note(note_id: str) -> dict:
     """Fetch a note, using Redis as a read-through cache."""
     cached = cache.get(note_id)
     if cached is not None:
+        notes_requests_total.labels("GET", "cache_hit").inc()
         return {"id": note_id, "body": cached, "cached": True}
 
     note = db.get_note(note_id)
     if note is None:
+        notes_requests_total.labels("GET", "not_found").inc()
         raise HTTPException(status_code=404, detail="Note not found")
     cache.set(note_id, note["body"])
+    logger.info("note read from db id=%s", note_id)
+    notes_requests_total.labels("GET", "db_hit").inc()
     return {**note, "cached": False}
 
 

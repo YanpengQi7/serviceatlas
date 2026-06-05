@@ -62,9 +62,10 @@ def _related_pages(current: str) -> str:
     return "\n".join(links)
 
 
-def _assemble_body(llm_body: str, references: str, current: str) -> str:
+def _assemble_body(llm_body: str, references: str, current: str, extra_section: str = "") -> str:
+    middle = f"\n\n{extra_section}" if extra_section else ""
     return (
-        f"{llm_body.strip()}\n\n"
+        f"{llm_body.strip()}{middle}\n\n"
         f"## Source References\n{references}\n\n"
         f"## Related Pages\n{_related_pages(current)}"
     )
@@ -83,11 +84,18 @@ class WikiCompiler:
     def _extra_context(self, spec: PageSpec, graph: Graph) -> str:
         """Per-doc context: dependency graph for all docs, signals for ops docs."""
         parts = ["Dependency graph:\n" + graph.to_markdown()]
-        if spec.name in ("runbook", "dependencies"):
+        if spec.name in ("runbook", "dependencies", "observability"):
             signals_md = self._signals_context()
             if signals_md:
                 parts.append(signals_md)
+        if spec.name == "observability":
+            parts.append("Observability coverage (deterministic):\n" + self._coverage().to_markdown())
         return "\n\n".join(parts)
+
+    def _coverage(self):
+        from serviceatlas.observability import coverage_from_store
+
+        return coverage_from_store(self.store)
 
     def _signals_context(self) -> str:
         signals = self.store.get_signals()
@@ -121,7 +129,11 @@ class WikiCompiler:
         raw = self.client.complete(SYSTEM_PROMPT, user)
         result = validate_citations(raw, packet, self.config.root)
         references = render_references(result.valid_ids, packet)
-        body = _assemble_body(result.text, references, spec.name)
+        # The observability doc carries a deterministic coverage table in-body.
+        extra = ""
+        if spec.name == "observability":
+            extra = "## Coverage & Gaps\n" + self._coverage().to_markdown()
+        body = _assemble_body(result.text, references, spec.name, extra_section=extra)
 
         self._write(out_path, spec.title, body)
         return PageResult(

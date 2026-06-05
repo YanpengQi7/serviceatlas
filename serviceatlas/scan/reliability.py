@@ -26,6 +26,13 @@ QUEUE_CONSUMER = "queue_consumer"
 EXTERNAL_HTTP = "external_http"
 ERROR_HANDLING = "error_handling"
 
+# Observability signal kinds (consumed by the Observability Gap Analyzer).
+METRIC = "metric"
+LOG = "log"
+TRACE = "trace"
+ALERT_RULE = "alert_rule"
+DASHBOARD = "dashboard"
+
 # Each entry: (kind, compiled regex). Matched per line.
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (RETRY, re.compile(r"\b(retry|retries|max[_-]?attempts|max[_-]?retries|backoff|exponential)\b", re.I)),
@@ -40,6 +47,12 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (QUEUE_CONSUMER, re.compile(r"\b(basic_consume|start_consuming|on_message|KafkaConsumer|receive_message|@app\.task|@celery|subscribe)\b", re.I)),
     (EXTERNAL_HTTP, re.compile(r"\b(requests\.(get|post|put|delete|patch)|httpx\.|axios\.|fetch\(|http\.Client|urllib\.request|HttpClient)\b", re.I)),
     (ERROR_HANDLING, re.compile(r"\b(try:|except\b|catch\s*\(|recover\(\)|raise\b|throw\b|panic\()", re.I)),
+    # --- observability ---
+    (METRIC, re.compile(r"(prometheus|statsd|datadog|dogstatsd|Counter\(|Gauge\(|Histogram\(|Summary\(|\.observe\(|\.inc\(|metrics?\.|meter\.|otel.*metric)", re.I)),
+    (LOG, re.compile(r"(logging\.|logger\.|getLogger|structlog|loguru|log\.(info|warn|warning|error|debug)|console\.(log|error|warn)|slog\.|zap\.)", re.I)),
+    (TRACE, re.compile(r"(opentelemetry|start_span|start_as_current_span|tracer\.|\.span\(|\bspan\.|\btrace\.|jaeger|zipkin|@traced)", re.I)),
+    (ALERT_RULE, re.compile(r"(PrometheusRule|alertmanager|^\s*-?\s*alert:\s|^\s*expr:\s|pagerduty|opsgenie)", re.I)),
+    (DASHBOARD, re.compile(r"\b(grafana|\"panels\"|\"datasource\"|dashboardUid|\"gridPos\")", re.I)),
 ]
 
 # Cap signals per (kind) per file to keep noise down.

@@ -79,6 +79,22 @@ PAGE_SPECS: list[PageSpec] = [
             "— never invent infrastructure, alerts, or dashboards."
         ),
     ),
+    PageSpec(
+        name="observability",
+        filename="observability.md",
+        title="Observability Gaps",
+        keywords=["metric", "prometheus", "log", "logger", "logging", "trace", "span",
+                  "opentelemetry", "alert", "dashboard", "grafana", "health"],
+        instruction=(
+            "Assess observability coverage. A deterministic coverage table is "
+            "appended automatically below your text — do NOT reproduce it. In your "
+            "prose: briefly note what instrumentation EXISTS (cite [S#]), then list "
+            "the most important GAPS as actionable recommendations (e.g. 'no alert "
+            "rule found for X', 'no latency metric on the external call'). Frame "
+            "missing items as 'no evidence found', not certainties. Be specific to "
+            "this service's dependencies and critical paths."
+        ),
+    ),
 ]
 
 PAGE_SPEC_BY_NAME = {spec.name: spec for spec in PAGE_SPECS}

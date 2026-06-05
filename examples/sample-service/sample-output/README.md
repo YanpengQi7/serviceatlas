@@ -9,6 +9,7 @@ in the sample service.
 - [`service-overview.md`](service-overview.md) — operator-facing overview
 - [`dependencies.md`](dependencies.md) — runtime dependencies + blast radius
 - [`runbook.md`](runbook.md) — oncall runbook
+- [`observability.md`](observability.md) — observability coverage + gaps
 - [`pr-impact.md`](pr-impact.md) — **flagship**: PR reliability impact report
 - [`ask-example.md`](ask-example.md) — `serviceatlas ask` answer with citations
 

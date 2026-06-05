@@ -10,13 +10,18 @@ from __future__ import annotations
 from pathlib import Path
 
 from serviceatlas.scan.extract import detect_language, extract
+from serviceatlas.scan.reliability import extract_signals
 from serviceatlas.scan.scanner import is_supported
 
 ALL_PAGES = {
     "service-overview",
     "dependencies",
     "runbook",
+    "observability",
 }
+
+_OBS_HINTS = ("metric", "prometheus", "grafana", "dashboard", "alert", "otel",
+              "telemetry", "tracing", "logging", "logger")
 
 _CONFIG_EXTS = (".yml", ".yaml", ".json", ".toml", ".tf", ".tfvars")
 _CODE_EXTS = (".py", ".ts", ".tsx", ".js", ".jsx", ".java", ".go")
@@ -58,6 +63,9 @@ class UpdatePlanner:
             if any(h in stem for h in _ENTRYPOINT_HINTS):
                 pages.add("service-overview")
 
+        if any(h in lower for h in _OBS_HINTS):
+            pages.add("observability")
+
         pages |= self._content_pages(rel)
         return pages
 
@@ -71,7 +79,8 @@ class UpdatePlanner:
             return set()
 
         pages: set[str] = set()
-        ex = extract(content, detect_language(abs_path.name))
+        language = detect_language(abs_path.name)
+        ex = extract(content, language)
         if ex.routes:
             pages.add("service-overview")
         if ex.systems:
@@ -79,4 +88,9 @@ class UpdatePlanner:
         low = content.lower()
         if any(h in low for h in _RISK_HINTS):
             pages.add("runbook")
+
+        # Observability signals in the changed file -> observability doc.
+        obs_kinds = {"metric", "log", "trace", "alert_rule", "dashboard"}
+        if any(s.kind in obs_kinds for s in extract_signals(content, language, rel)):
+            pages.add("observability")
         return pages

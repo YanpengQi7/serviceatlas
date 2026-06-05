@@ -27,7 +27,7 @@ def test_build_writes_all_pages(config):
     results = compiler.build()
     store.close()
 
-    assert len(results) == 3
+    assert len(results) == 4
     for r in results:
         assert r.path.exists()
         text = r.path.read_text()

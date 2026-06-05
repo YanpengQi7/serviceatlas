@@ -9,8 +9,8 @@
 ServiceAtlas analyses a service repository — code, configs, deployment manifests,
 and CI/CD — and compiles it into **source-grounded SRE knowledge**: dependency &
 blast-radius maps, oncall runbooks, and — the flagship — **PR reliability impact
-reports**. Every claim carries a validated `file:line` citation, and the docs
-update from `git diff` as the code changes.
+reports** and an **observability gap analysis**. Every claim carries a validated
+`file:line` citation, and the docs update from `git diff` as the code changes.
 
 It is not "chat with your repo." It is an analysis tool aimed at the real work of
 running software in production: oncall, incident response, dependency awareness,
@@ -42,6 +42,8 @@ dependency graph, and turns them into:
    checklist, observability gaps. Marks unknowns instead of inventing infra.
 3. **Dependencies & Blast Radius** — what calls what, and what breaks if a given
    dependency goes down.
+4. **Observability Gaps** — deterministic coverage of health checks / metrics /
+   logging / tracing / alert rules / dashboards, with what's missing called out.
 
 ## Why It's Different
 
@@ -133,7 +135,6 @@ Repo Scanner  ->  Reliability Signal Extractor  ->  Dependency Graph Builder
 
 ## Roadmap
 
-- Observability Gap Analyzer (metrics/logs/traces/alerts coverage)
 - GitHub Action: comment the reliability impact report on PRs
 - Deeper IaC parsing (Helm values, Terraform resources) and alert-rule detection
 - `serviceatlas.toml` configuration
