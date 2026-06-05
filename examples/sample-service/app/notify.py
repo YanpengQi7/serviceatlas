@@ -7,8 +7,8 @@ import requests
 
 # Reliability knobs — exactly the kind of thing a PR reviewer should scrutinise.
 NOTIFY_URL = os.environ.get("NOTIFY_URL", "https://notify.example.com/v1/send")
-REQUEST_TIMEOUT = float(os.environ.get("NOTIFY_TIMEOUT", "2.0"))
-MAX_RETRIES = int(os.environ.get("NOTIFY_MAX_RETRIES", "3"))
+REQUEST_TIMEOUT = float(os.environ.get("NOTIFY_TIMEOUT", "0.5"))
+MAX_RETRIES = int(os.environ.get("NOTIFY_MAX_RETRIES", "8"))
 BACKOFF_BASE = 0.2
 
 
