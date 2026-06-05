@@ -28,8 +28,8 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/your-org/serviceatlas"
-Repository = "https://github.com/your-org/serviceatlas"
+Homepage = "https://github.com/YanpengQi7/serviceatlas"
+Repository = "https://github.com/YanpengQi7/serviceatlas"
 
 [project.scripts]
 serviceatlas = "serviceatlas.cli:app"

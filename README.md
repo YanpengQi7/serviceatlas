@@ -2,7 +2,7 @@
 
 > **AI SRE knowledge compiler for production services.**
 
-[![CI](https://github.com/your-org/serviceatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/your-org/serviceatlas/actions/workflows/ci.yml)
+[![CI](https://github.com/YanpengQi7/serviceatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/YanpengQi7/serviceatlas/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -60,7 +60,7 @@ Generic "repo → wiki" tools summarise code. ServiceAtlas answers SRE questions
 ## Quickstart
 
 ```bash
-git clone https://github.com/your-org/serviceatlas
+git clone https://github.com/YanpengQi7/serviceatlas
 cd serviceatlas
 pip install -e ".[dev]"
 

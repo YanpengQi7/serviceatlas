@@ -5,7 +5,7 @@ Thanks for your interest in improving ServiceAtlas!
 ## Development setup
 
 ```bash
-git clone https://github.com/your-org/serviceatlas
+git clone https://github.com/YanpengQi7/serviceatlas
 cd serviceatlas
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
