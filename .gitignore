@@ -23,3 +23,6 @@ venv/
 
 # Keep the curated example output (it is hand-curated, not generated locally)
 !examples/sample-service/sample-output/
+
+# Downloaded by evidence/run.py
+evidence/diffs/

@@ -1,50 +1,30 @@
-# Contributing to ServiceAtlas
-
-Thanks for your interest in improving ServiceAtlas!
-
-## Development setup
+# Contributing
 
 ```bash
 git clone https://github.com/YanpengQi7/serviceatlas
 cd serviceatlas
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate   # Python 3.11 or newer
 pip install -e ".[dev]"
+ruff check .
+pytest
 ```
 
-## Before opening a PR
+The tests need no API key and no network.
 
-```bash
-ruff check .        # lint
-pytest              # tests
-```
+## Where things are
 
-The full pipeline runs offline with the mock client, so you can develop without
-an API key (signal detection, blast radius, and citations are all real):
+- What counts as a setting: [`serviceatlas/update/settings.py`](serviceatlas/update/settings.py)
+- Which files are left out: [`serviceatlas/scan/paths.py`](serviceatlas/scan/paths.py)
+- The report: [`serviceatlas/update/impact.py`](serviceatlas/update/impact.py)
+- The GitHub Action: [`action.yml`](action.yml) and [`scripts/`](scripts)
 
-```bash
-cd examples/sample-service
-SERVICEATLAS_LLM=mock serviceatlas init
-SERVICEATLAS_LLM=mock serviceatlas scan
-SERVICEATLAS_LLM=mock serviceatlas generate
-SERVICEATLAS_LLM=mock serviceatlas impact --since main
-```
+## Changing a rule
 
-## Design principles
+Add a line to `test_finds_setting` or `test_ignores` in
+[`tests/test_settings.py`](tests/test_settings.py), then run
+`python evidence/run.py` and look at the difference in `evidence/results.md`.
+Once a rule was changed because of a pull request in a set, that set no longer
+tells how the tool does on unseen code. Say so in `evidence/README.md`.
 
-- **Simple storage** — SQLite + Markdown files. No ORM, no web server, no frontend.
-- **No heavy frameworks** — no LangChain / agent frameworks.
-- **Citations are sacred** — the model may cite only provided source IDs, and all
-  citations are validated against real files. Never let it invent paths or lines.
-- **Deterministic where it counts** — reliability signals, blast radius, and the
-  impact "sensitive areas" table are computed from evidence, not generated. The
-  LLM only reasons on top of what it is handed.
-- **Human edits are preserved** — only content inside the `SERVICEATLAS:START/END`
-  markers is owned by the tool.
-- **Readable in 10 minutes** — favour clear, modular code over clever abstractions.
-
-## Where things live
-
-- Reliability signal patterns — [`serviceatlas/scan/reliability.py`](serviceatlas/scan/reliability.py)
-- PR reliability impact — [`serviceatlas/update/impact.py`](serviceatlas/update/impact.py)
-- Generated doc set — `PageSpec` entries in [`serviceatlas/llm/prompts.py`](serviceatlas/llm/prompts.py)
-- Citation validation — [`serviceatlas/wiki/citations.py`](serviceatlas/wiki/citations.py)
+If the sample output changes on purpose:
+`UPDATE_SAMPLES=1 pytest tests/test_sample_output.py`.

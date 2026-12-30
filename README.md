@@ -1,183 +1,147 @@
 # ServiceAtlas
 
-> **AI SRE knowledge compiler for production services.**
+Lists the timeouts, retries, pool sizes, health checks and other reliability
+settings that a pull request changes, with the old and the new value.
 
 [![CI](https://github.com/YanpengQi7/serviceatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/YanpengQi7/serviceatlas/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.11%2B-blue)
-![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-ServiceAtlas analyses a service repository — code, configs, deployment manifests,
-and CI/CD — and compiles it into **source-grounded SRE knowledge**: dependency &
-blast-radius maps, oncall runbooks, and — the flagship — **PR reliability impact
-reports** and an **observability gap analysis**. Every claim carries a validated
-`file:line` citation, and the docs update from `git diff` as the code changes.
+These changes are easy to miss in review. They are one line long, and they often
+sit in a pull request about something else. For example,
+[grafana/mimir#17827](https://github.com/grafana/mimir/pull/17827) is called
+"chore: update dskit for Memcached set batching change" and touches 120 files.
+The report on it starts like this:
 
-It is not "chat with your repo." It is an analysis tool aimed at the real work of
-running software in production: oncall, incident response, dependency awareness,
-and catching reliability risk *before* it ships.
+| | Setting | Before | After | Where |
+|---|---|---|---|---|
+| changed | Capacity: `max_idle_connections` | `150` | `116` | `operations/helm/charts/mimir-distributed/values.yaml:161` |
 
----
+It says nothing about most pull requests, because most do not change such a
+setting: 1 report in 100 recent pull requests ([numbers below](#how-well-it-works)).
 
-## The Problem
+It reads the diff with patterns. No model, no account and no API key are needed,
+and nothing leaves your machine.
 
-- Reviewing a PR tells you if the code is *correct* — not whether it changes a
-  retry budget, tightens a timeout, alters cache fallback, or touches a payment
-  path. Reliability risk slips through.
-- Runbooks rot. When Redis is down at 3am, the doc is stale or missing.
-- New SREs re-derive the dependency graph and failure modes by hand, every time.
-
-## The Solution
-
-ServiceAtlas extracts **reliability signals** (retries, timeouts, circuit
-breakers, env vars, feature flags, health checks, queue consumers, external HTTP
-calls, auth/payment critical paths) with exact line locations, builds a
-dependency graph, and turns them into:
-
-1. **PR Reliability Impact** — `serviceatlas impact --since main` intersects the
-   diff's changed lines with detected reliability signals, computes blast radius
-   from the dependency graph, and writes a risk report + reviewer checklist +
-   runbook-update suggestions. **Deterministic detection, LLM reasoning on top —
-   all cited.**
-2. **Oncall Runbook** — dependencies, health checks, failure modes, debugging
-   checklist, observability gaps. Marks unknowns instead of inventing infra.
-3. **Dependencies & Blast Radius** — what calls what, and what breaks if a given
-   dependency goes down.
-4. **Observability Gaps** — deterministic coverage of health checks / metrics /
-   logging / tracing / alert rules / dashboards, with what's missing called out.
-
-## Why It's Different
-
-Generic "repo → wiki" tools summarise code. ServiceAtlas answers SRE questions:
-
-- The **reliability signal extractor** finds the lines that actually matter for
-  production, with `file:line` locations.
-- **PR impact** is grounded: the "Changed Reliability-Sensitive Areas" table and
-  blast radius are computed deterministically from signals + the dependency
-  graph; the LLM only reasons over evidence it is handed.
-- **Citations are validated** against real files and line ranges — invalid ones
-  are stripped, never invented. That's the moat against plausible-sounding demos.
-
-## Quickstart
-
-```bash
-git clone https://github.com/YanpengQi7/serviceatlas
-cd serviceatlas
-pip install -e ".[dev]"
-
-export OPENAI_API_KEY=sk-...
-export SERVICEATLAS_MODEL=gpt-4.1-mini   # optional (default)
-
-serviceatlas init
-serviceatlas scan /path/to/your/service
-serviceatlas generate                    # -> docs/service-atlas/
-serviceatlas impact --since main         # -> docs/service-atlas/pr-impact.md
-```
-
-No API key? The whole pipeline — including **real** signal detection, blast
-radius, and citations — runs offline with deterministic placeholder prose:
-
-```bash
-SERVICEATLAS_LLM=mock serviceatlas generate
-```
-
-## CLI Usage
-
-| Command | What it does |
-|---------|--------------|
-| `serviceatlas init [path]` | Create `.serviceatlas/` state + database |
-| `serviceatlas scan [path]` | Scan code, config, and deploy files |
-| `serviceatlas generate [--dry-run] [--only NAME]` | Generate the SRE doc set |
-| `serviceatlas ask "question"` | Answer an oncall question (doc-first, source fallback) |
-| `serviceatlas impact --since <ref>` | **PR reliability impact report** |
-| `serviceatlas update --since <ref>` | Re-scan changed files, regenerate affected docs |
-
-### Environment variables
-
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `OPENAI_API_KEY` | — | API key for live generation |
-| `SERVICEATLAS_MODEL` | `gpt-4.1-mini` | Model name |
-| `OPENAI_BASE_URL` | — | Custom OpenAI-compatible endpoint |
-| `SERVICEATLAS_LLM` | — | Set to `mock` for deterministic offline output |
-| `SERVICEATLAS_TEMPERATURE` | `0.1` | Sampling temperature |
-
-## GitHub Action
-
-Run ServiceAtlas on every pull request and have it post a reliability-impact
-report as a sticky PR comment:
+## Use it as a GitHub Action
 
 ```yaml
-# .github/workflows/pr-impact.yml
-name: PR Reliability Impact
+# .github/workflows/reliability-settings.yml
+name: Reliability settings
 on: pull_request
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: write   # for the comment
 jobs:
-  impact:
+  settings:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - id: sa
-        uses: YanpengQi7/serviceatlas@main
+      - uses: actions/checkout@v7
         with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}   # optional
-      # ...then post steps.sa.outputs.report-path as a comment
+          fetch-depth: 0
+      - uses: YanpengQi7/serviceatlas@main
 ```
 
-The action computes the diff against the PR base branch, detects the changed
-reliability-sensitive lines and blast radius **deterministically**, and (if
-`OPENAI_API_KEY` is set) adds LLM risk reasoning on top. Without a key it runs in
-mock mode — detection, blast radius, and citations are still real. See
-[`action.yml`](action.yml) and [`.github/workflows/pr-impact.yml`](.github/workflows/pr-impact.yml).
+It keeps one comment up to date, and writes none when there is nothing to
+report. The report is also in the job summary. Pull requests from forks get a
+read-only token from GitHub, so for them there is only the summary.
 
-> Note: PRs from forks receive a read-only token (and no secrets), so the comment
-> step is skipped for them — a GitHub security default.
+There is no release yet. To protect yourself from changes here, replace `main`
+with a commit hash. The inputs are described in [action.yml](action.yml).
 
-## Example Output
+## Use it on your machine
 
-See [`examples/sample-service`](examples/sample-service) for a small realistic
-service and [`examples/sample-service/sample-output`](examples/sample-service/sample-output)
-for the SRE docs ServiceAtlas produces — including a
-[PR reliability impact report](examples/sample-service/sample-output/pr-impact.md).
+With [uv](https://docs.astral.sh/uv/), in the repository you want to check:
 
-## How It Works
-
-```
-Repo Scanner  ->  Reliability Signal Extractor  ->  Dependency Graph Builder
-      \                                                      /
-       \--------------------  SQLite store  ----------------/
-                                   |
-        +--------------------------+--------------------------+
-        |                          |                          |
-  Doc Compiler            PR Impact Analyzer            Q&A (doc-first)
-   (runbook, deps,      (diff ∩ signals + blast      (retrieval +
-    overview)            radius + LLM reasoning)       citations)
-                                   |
-                          Citation Validator  ->  Markdown
+```bash
+uvx --from git+https://github.com/YanpengQi7/serviceatlas serviceatlas impact --since main
 ```
 
-1. **Scan** — walk the repo (code + YAML/JSON/TOML/Terraform/Dockerfile/k8s/CI),
-   regex-extract symbols, routes, external systems, and **reliability signals**
-   with line numbers; chunk into SQLite.
-2. **Graph** — resolve imports into a module dependency graph; tag external
-   systems (DB/cache/queue/HTTP).
-3. **Analyse** — `impact` intersects diff hunks with signals, computes blast
-   radius, and prompts the model with that evidence; **every citation is
-   validated** before being written.
+It compares your working tree with the commit where your branch left `main`.
+New files count after `git add`. The tool writes only to `.serviceatlas/`, which
+stays out of `git status`.
 
-## Roadmap
+[Sample report](examples/sample-service/sample-output/pr-impact.md), made from
+[this change](examples/make_change.py) to a small sample service.
 
-- Deeper IaC parsing (Helm values, Terraform resources) and alert-rule detection
-- `serviceatlas.toml` configuration
-- Publish to PyPI + a tagged Marketplace action release
+## What it reports
+
+| Kind | Examples of names |
+|---|---|
+| Timeout | `timeout`, `connectTimeoutMs`, `WithTimeout(...)`, `deadline` |
+| Retry | `max_retries`, `backoff`, `maxAttempts` |
+| Circuit breaker | `circuit_breaker` |
+| Health check | `periodSeconds`, `failureThreshold`, `initialDelaySeconds` |
+| Capacity | `pool_size`, `maxOpenConns`, `replicas`, `concurrency`, `rate_limit` |
+| Queue consumer | `prefetch_count`, `auto_ack`, `acks_late` |
+| Environment variable | a variable the code starts or stops reading, or its default |
+
+A setting is a name with a value: a number, a switch or a named constant.
+`timeout=timeout` is not reported, and neither is a setting that only moved.
+It reads Python, JavaScript, TypeScript, Java, Go, YAML, JSON, TOML, Terraform
+and Dockerfiles. Tests, docs, examples, lock files and CI config are left out.
+
+Below the table it lists the files that import a file with a changed setting.
+Only direct imports are followed.
+
+It does not judge the change. Whether 116 connections are enough is for you to
+decide.
+
+## How well it works
+
+I ran it on public pull requests from well-known projects:
+
+| Pull requests | Result |
+|---|---|
+| 100 recent ones from 5 projects | 1 has a report. A wider text search of the other diffs found no missed setting. |
+| 60 with a title about timeouts, retries, pool sizes or probes, from 31 projects | 28 change a setting. The report found 23 of them, and also reported 4 of the other 32. |
+
+The rules were fixed before these runs. The 28 were picked by an AI assistant
+that read the diffs before it saw any report, so check them yourself:
+[every pull request, the method and the misses](evidence/README.md).
+
+It misses:
+
+- values that span several lines, such as a flag whose default is on its own line
+- settings passed as text, such as `setProperty("mail.smtp.timeout", "10000")`
+- `setTimeout(...)`, because in browser code it is nearly always a timer
+- file types it does not read, such as `.vue`, `.sh`, `.env` and Jsonnet
+
+## Other commands
+
+`serviceatlas generate` writes two pages to `docs/service-atlas/`: the external
+systems named in the code with the most imported files, and
+[which kinds of observability code it found](examples/sample-service/sample-output/observability.md).
+"Not found" there means that no line matched. Text you add outside the markers
+in these pages is kept.
+
+`serviceatlas ask "question"` lists the places in the code that match the words
+of a question.
+
+### With a model (optional, not evaluated)
+
+If you set `OPENAI_API_KEY`, a model adds a review to the report, `generate` also
+writes a service overview and a runbook, and `ask` writes an answer. The code for
+this is tested only against a local stand-in for the API. I have not measured how
+good the text is.
+
+- **Excerpts of your code are sent to the API.** They are not checked for secrets.
+- Line references that do not exist are removed. Nothing checks that an existing
+  line supports the sentence next to it.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OPENAI_API_KEY` | none | Turns the model on. Install with the `llm` extra. |
+| `OPENAI_BASE_URL` | OpenAI | Another API with the same format |
+| `SERVICEATLAS_MODEL` | `gpt-4.1-mini` | Model name |
+| `SERVICEATLAS_TEMPERATURE` | `0.1` | Sampling temperature |
+| `SERVICEATLAS_LLM` | none | `off` ignores the key |
+
+## Related
+
+[flake8-tmo](https://github.com/YanpengQi7/flake8-tmo) finds Python clients that
+have no timeout at all. ServiceAtlas shows changes to values that exist, in more
+languages.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md): `pip install -e ".[dev]"`, then
-`ruff check .` and `pytest`.
-
-## License
-
-[MIT](LICENSE)
+See [CONTRIBUTING.md](CONTRIBUTING.md). A pull request where the report is wrong
+or silent is the most useful thing you can send. License: [MIT](LICENSE).
