@@ -24,9 +24,10 @@ class Chunker:
         self.overlap = overlap
 
     def chunk(self, path: str, content: str) -> list[Chunk]:
-        lines = content.splitlines()
-        if not lines:
+        if not content:
             return []
+        # Not splitlines(): it also splits on form feeds, which shifts line numbers.
+        lines = content.removesuffix("\n").split("\n")
 
         chunks: list[Chunk] = []
         step = self.chunk_lines - self.overlap

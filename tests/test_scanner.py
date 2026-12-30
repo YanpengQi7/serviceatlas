@@ -23,7 +23,8 @@ def test_scan_extracts_symbols(tmp_repo):
     assert any("redis" in imp for imp in app.imports)
 
 
-def test_scan_paths_subset(tmp_repo):
-    records = RepoScanner(tmp_repo).scan_paths(["src/db.py", "missing.py"])
-    assert len(records) == 1
-    assert records[0].path == "src/db.py"
+def test_scan_ignores_own_output(tmp_repo):
+    docs = tmp_repo / "docs" / "service-atlas"
+    docs.mkdir(parents=True)
+    (docs / "runbook.md").write_text("redis", encoding="utf-8")
+    assert not any("service-atlas" in r.path for r in RepoScanner(tmp_repo).scan())

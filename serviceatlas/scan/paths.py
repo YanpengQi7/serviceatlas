@@ -1,0 +1,38 @@
+"""Which files describe the running service, and which do not."""
+
+from __future__ import annotations
+
+import re
+
+_TEST_RE = re.compile(
+    r"(^|/)(([\w-]+[-_])?tests?|__tests__|e2e|testdata|fixtures|cypress|__mocks__|spec|docs?|examples?|example_dags)/"
+    r"|(^|/)(cypress|playwright|jest|vitest)\.config\.\w+$"
+    r"|(^|/)(test_[^/]*|conftest)\.py$"
+    r"|_test\.(py|go)$"
+    r"|\.(test|spec|stories|cy)\.[jt]sx?$"
+    r"|Tests?\.java$",
+)
+_GENERATED_RE = re.compile(
+    r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|composer\.lock)$"
+    r"|(^|/)(vendor|third_party|locales?|i18n|lang|translations)/"
+    r"|\.min\.js$|\.pb\.go$|_pb2(_grpc)?\.py$|\.d\.ts$",
+)
+_CI_RE = re.compile(r"(^|/)(\.github|\.circleci|\.ci|\.gitlab)/|(^|/)\.gitlab-ci\.ya?ml$")
+
+
+def is_test(path: str) -> bool:
+    return bool(_TEST_RE.search(path))
+
+
+def is_generated(path: str) -> bool:
+    """Lock files, vendored code, translations and generated code."""
+    return bool(_GENERATED_RE.search(path))
+
+
+def is_ci(path: str) -> bool:
+    return bool(_CI_RE.search(path))
+
+
+def is_service_file(path: str) -> bool:
+    """True for code and config of the service itself."""
+    return not (is_test(path) or is_generated(path) or is_ci(path))

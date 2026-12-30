@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from serviceatlas.scan.chunker import Chunker
-from serviceatlas.scan.reliability import Signal, extract_signals
+from serviceatlas.scan.paths import is_service_file
+from serviceatlas.scan.reliability import extract_signals
 from serviceatlas.scan.scanner import RepoScanner
-from serviceatlas.store import Chunk, Dep, FileRecord, MetadataStore
+from serviceatlas.store import Chunk, Dep, FileRecord, MetadataStore, Signal
 
 
 @dataclass
@@ -35,32 +36,20 @@ def _record_to_rows(
 
     deps = _import_deps(rec)
     ex = extract(content, rec.language)
-    for kind, target in ex.systems:
+    # A database named in a test or a lock file is not a dependency of the service.
+    for kind, target in ex.systems if is_service_file(rec.path) else []:
         deps.append(Dep(src_path=rec.path, target=target, kind=kind))
 
     signals = extract_signals(content, rec.language, rec.path)
     return chunks, deps, signals
 
 
-def ingest(
-    store: MetadataStore,
-    root: str,
-    only: list[str] | None = None,
-) -> IngestResult:
-    """Scan ``root`` (or only the given relative paths) and persist results.
-
-    When ``only`` is provided, just those paths are re-ingested (their previous
-    rows are cleared first) — used by incremental updates.
-    """
+def ingest(store: MetadataStore, root: str) -> IngestResult:
+    """Scan ``root`` and replace everything in the store."""
     scanner = RepoScanner(root)
     chunker = Chunker()
-
-    if only is not None:
-        store.clear_paths(only)
-        records = scanner.scan_paths(only)
-    else:
-        store.clear_all()
-        records = scanner.scan()
+    store.clear_all()
+    records = scanner.scan()
 
     total_chunks = 0
     total_deps = 0

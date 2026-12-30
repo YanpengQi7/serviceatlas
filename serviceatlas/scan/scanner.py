@@ -36,8 +36,10 @@ SUPPORTED_EXTS = {
     ".json",
     ".toml",
     ".tf",
-    ".tfvars",
 }
+
+# Our own output. Scanning it would feed generated text back in as evidence.
+IGNORE_PATHS = {"docs/service-atlas"}
 
 PREVIEW_LINES = 200
 MAX_BYTES = 1_000_000  # skip files larger than ~1MB (likely generated/binary)
@@ -68,7 +70,8 @@ class RepoScanner:
                 if entry.is_symlink():
                     continue
                 if entry.is_dir():
-                    if entry.name not in IGNORE_DIRS:
+                    rel = entry.relative_to(self.root).as_posix()
+                    if entry.name not in IGNORE_DIRS and rel not in IGNORE_PATHS:
                         stack.append(entry)
                 elif entry.is_file() and is_supported(entry.name):
                     yield entry
@@ -81,17 +84,6 @@ class RepoScanner:
                 records.append(rec)
         return records
 
-    def scan_paths(self, rel_paths: list[str]) -> list[FileRecord]:
-        """Scan only the given repo-relative paths (used by incremental update)."""
-        records: list[FileRecord] = []
-        for rel in rel_paths:
-            abs_path = self.root / rel
-            if abs_path.is_file() and is_supported(abs_path.name):
-                rec = self._read_file(abs_path)
-                if rec is not None:
-                    records.append(rec)
-        return records
-
     def _read_file(self, path: Path) -> FileRecord | None:
         try:
             if path.stat().st_size > MAX_BYTES:
@@ -102,7 +94,7 @@ class RepoScanner:
 
         rel = path.relative_to(self.root).as_posix()
         language = detect_language(path.name)
-        lines = content.splitlines()
+        lines = content.removesuffix("\n").split("\n")
         preview = "\n".join(lines[:PREVIEW_LINES])
         ex = extract(content, language)
 

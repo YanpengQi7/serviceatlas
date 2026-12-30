@@ -4,25 +4,28 @@ build-backend = "hatchling.build"
 
 [project]
 name = "serviceatlas"
-version = "0.1.0"
-description = "AI SRE knowledge compiler: runbooks, dependency maps, and PR reliability impact from your repo."
+version = "0.2.0"
+description = "See which timeouts, retries, pool sizes and health checks a pull request changes, with the old and new value."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
-authors = [{ name = "ServiceAtlas contributors" }]
-keywords = ["sre", "reliability", "runbook", "observability", "llm", "devops", "pull-request"]
+authors = [{ name = "Yanpeng Qi" }]
+keywords = ["sre", "reliability", "timeout", "retry", "code-review", "github-actions", "pull-request"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
-    "Topic :: Software Development :: Documentation",
+    "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
     "typer>=0.12",
-    "openai>=1.40",
 ]
 
 [project.optional-dependencies]
+llm = [
+    "openai>=1.40",
+]
 dev = [
+    "openai>=1.40",
     "pytest>=8.0",
     "ruff>=0.6",
 ]

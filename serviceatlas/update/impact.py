@@ -1,170 +1,147 @@
-"""PR Reliability Impact — the flagship ServiceAtlas analysis.
+"""Pull request report: which reliability settings does this change set touch?
 
-Pipeline:
+1. Compare both sides of the diff by setting name and value
+   (:mod:`serviceatlas.update.settings`).
+2. List the files that import the files with a changed setting.
+3. Only if a model is configured: ask it for a review of those changes.
 
-1. Re-scan changed files so signals/deps reflect the working tree.
-2. Intersect each file's reliability signals with the diff's changed line ranges
-   -> the *reliability-sensitive changes* (deterministic, line-accurate).
-3. Compute blast radius from the dependency graph (who imports the changed files).
-4. Ask the LLM to reason about risk, grounded in those signals + sources, with
-   validated citations.
-
-The deterministic parts (sensitive areas, blast radius) never hallucinate; the
-LLM only adds reasoning on top of evidence it is handed.
+Steps 1 and 2 use no model.
 """
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass, field
 
 from serviceatlas.config import Config
 from serviceatlas.graph.depgraph import build_graph
 from serviceatlas.llm.client import LLMClient, get_client
 from serviceatlas.llm.prompts import SYSTEM_PROMPT, reliability_impact_user_prompt
-from serviceatlas.store import Chunk, MetadataStore, Signal
+from serviceatlas.scan.paths import is_test
+from serviceatlas.store import Chunk, MetadataStore
 from serviceatlas.update.gitdiff import DiffResult
-from serviceatlas.wiki import markers
+from serviceatlas.update.settings import SettingChange, changed_settings
 from serviceatlas.wiki.citations import pack_sources, render_references, validate_citations
 
-# Human-readable labels for signal kinds.
-KIND_LABELS = {
-    "retry": "Retry / backoff",
-    "timeout": "Timeout / deadline",
-    "circuit_breaker": "Circuit breaker",
-    "env_var": "Environment variable",
-    "feature_flag": "Feature flag",
-    "health_check": "Health check",
-    "critical_path": "Critical path (auth/payment/checkout)",
-    "queue_consumer": "Queue consumer",
-    "external_http": "External HTTP dependency",
-    "error_handling": "Error handling",
-    "metric": "Metric / instrumentation",
-    "log": "Logging",
-    "trace": "Tracing / span",
-    "alert_rule": "Alert rule",
-    "dashboard": "Dashboard",
-}
-
 MAX_FILE_CHUNKS = 10
+MAX_ROWS = 40
+MAX_IMPORTERS = 8
+MAX_VALUE = 60
+
+
+def code(text: str, limit: int = MAX_VALUE) -> str:
+    """Inline code that is safe in a Markdown table cell."""
+    text = re.sub(r"\s+", " ", text)
+    if len(text) > limit:
+        text = text[: limit - 1] + "…"
+    # A backtick would end the code span and let the rest render as Markdown,
+    # including @mentions.
+    return f"`{text.replace('`', chr(39)).replace('|', chr(92) + '|')}`"
+
+
+def _values(change: SettingChange) -> tuple[str, str]:
+    """Before and after. Long values are cut to the part that differs."""
+    before, after = (s.value if s else None for s in (change.before, change.after))
+    if before and after and max(len(before), len(after)) > MAX_VALUE:
+        same = len(os.path.commonprefix([before, after]))
+        cut = max(0, same - 15)
+        if cut:
+            before, after = "…" + before[cut:], "…" + after[cut:]
+
+    def show(value: str | None) -> str:
+        if value is None:
+            return "—"
+        return code(value, MAX_VALUE) if value else "no default here"
+
+    return show(before), show(after)
 
 
 @dataclass
 class ReliabilityImpactReport:
-    prose: str                                   # LLM-written sections
-    references: str                              # validated citations
     changed_files: list[str]
-    sensitive: list[Signal] = field(default_factory=list)
-    blast_radius: dict[str, list[str]] = field(default_factory=dict)
+    changes: list[SettingChange] = field(default_factory=list)
+    importers: dict[str, list[str]] = field(default_factory=dict)
+    prose: str = ""       # written by the model; empty without one
+    references: str = ""
 
-    @property
-    def sensitive_count(self) -> int:
-        return len(self.sensitive)
-
-    def _sensitive_table(self) -> str:
-        if not self.sensitive:
-            return "_No reliability-sensitive lines changed by this PR._"
-        rows = ["| Area | Changed line | Location |", "|------|-------------|----------|"]
-        for s in self.sensitive:
-            label = KIND_LABELS.get(s.kind, s.kind)
-            detail = s.detail.replace("|", "\\|")[:80]
-            rows.append(f"| {label} | `{detail}` | `{s.ref}` |")
+    def _table(self) -> str:
+        if not self.changes:
+            return ("No changed timeout, retry, circuit breaker, health check, capacity, queue "
+                    "consumer or environment variable setting found.")
+        rows = ["| | Setting | Before | After | Where |", "|---|---|---|---|---|"]
+        for c in self.changes[:MAX_ROWS]:
+            before, after = _values(c)
+            rows.append(
+                f"| {c.action} | {c.kind}: {code(c.name)} | {before} | {after} "
+                f"| {code(c.where, 160)}{' (old file)' if c.after is None else ''} |"
+            )
+        if len(self.changes) > MAX_ROWS:
+            rows.append(f"\n{len(self.changes) - MAX_ROWS} more not shown.")
         return "\n".join(rows)
 
-    def _blast_radius(self) -> str:
-        if not any(self.blast_radius.values()):
-            return "_No internal dependents detected for the changed files._"
+    def _importers(self) -> str:
         lines = []
-        for path, dependents in sorted(self.blast_radius.items()):
-            if dependents:
-                lines.append(f"- `{path}` is imported by: {', '.join(f'`{d}`' for d in dependents)}")
-        return "\n".join(lines) if lines else "_No internal dependents detected._"
-
-    def _changed_files(self) -> str:
-        return "\n".join(f"- `{f}`" for f in self.changed_files) or "_None_"
+        for path, users in sorted(self.importers.items()):
+            shown = ", ".join(code(u, 160) for u in users[:MAX_IMPORTERS])
+            more = f" and {len(users) - MAX_IMPORTERS} more" if len(users) > MAX_IMPORTERS else ""
+            lines.append(f"- {code(path, 160)}: {shown}{more}")
+        return "\n".join(lines)
 
     def render(self) -> str:
-        return (
-            "# PR Reliability Impact Report\n\n"
-            f"{markers.START}\n"
-            f"{self.prose.strip()}\n\n"
-            f"## Changed Reliability-Sensitive Areas\n{self._sensitive_table()}\n\n"
-            f"## Blast Radius\n{self._blast_radius()}\n\n"
-            f"## Changed Files\n{self._changed_files()}\n\n"
-            f"## Sources\n{self.references}\n"
-            f"{markers.END}\n"
+        parts = ["# Reliability settings changed", self._table()]
+        if self.importers:
+            parts.append(f"## Files that import the changed files\n\n{self._importers()}")
+        if self.prose:
+            parts.append(
+                "## Review by the model\n\nWritten by a language model. The line references "
+                f"exist; whether they support the text is for you to check.\n\n{self.prose.strip()}"
+            )
+            parts.append(f"### Sources\n\n{self.references}")
+        parts.append(
+            f"<sub>Changed files: {len(self.changed_files)}. Tests, docs, examples, lock files and CI "
+            "config are left out. A value that spans several lines is not seen.</sub>"
         )
-
-
-def _signal_to_chunk(s: Signal) -> Chunk:
-    return Chunk(path=s.path, start_line=s.start_line, end_line=s.end_line, content=s.detail)
+        return "\n\n".join(parts) + "\n"
 
 
 class ImpactAnalyzer:
     def __init__(self, config: Config, store: MetadataStore, client: LLMClient | None = None,
-                 dry_run: bool = False):
+                 use_model: bool = True):
         self.config = config
         self.store = store
-        self.dry_run = dry_run
-        self.client = client or get_client(config, dry_run=dry_run)
+        self.client = client or (get_client(config) if use_model else None)
 
     def analyze(self, diff: DiffResult) -> ReliabilityImpactReport:
-        changed = set(diff.changed_files)
+        changes = changed_settings(diff)
+        graph = build_graph(self.store, extra_paths=set(diff.changed_files))
+        importers = {}
+        for path in {c.path for c in changes}:
+            users = sorted(u for u in graph.dependents_of(path) if not is_test(u))
+            if users:
+                importers[path] = users
+        report = ReliabilityImpactReport(diff.changed_files, changes, importers)
+        if self.client is not None and changes:
+            report.prose, report.references = self._review(diff, report)
+        return report
 
-        # 1. Reliability-sensitive changes: signals on changed lines.
-        sensitive = self._sensitive_signals(diff)
-
-        # 2. Blast radius from the dependency graph.
-        graph = build_graph(self.store)
-        blast_radius = {
-            path: sorted(graph.dependents_of(path)) for path in diff.changed_files
-        }
-
-        # 3. Build a citation packet: sensitive signal lines first (precise),
-        #    then a few chunks from changed files for context.
-        sources: list[Chunk] = [_signal_to_chunk(s) for s in sensitive]
-        file_chunks = [c for c in self.store.get_chunks() if c.path in changed]
-        sources.extend(file_chunks[:MAX_FILE_CHUNKS])
-        packet = pack_sources(sources)
-
-        signals_block = "\n".join(
-            f"[{src.sid}] {KIND_LABELS.get(sig.kind, sig.kind)} @ {sig.ref}: {sig.detail}"
-            for src, sig in zip(packet.sources, sensitive, strict=False)
-        )
-        blast_block = "\n".join(
-            f"{path} <- {', '.join(deps)}" for path, deps in blast_radius.items() if deps
-        )
-
+    def _review(self, diff: DiffResult, report: ReliabilityImpactReport) -> tuple[str, str]:
+        # Changed lines first, then the code around them.
+        lines = [
+            Chunk(c.path, c.after.line, c.after.line, c.after.text)
+            for c in report.changes if c.after is not None
+        ]
+        touched = {path: diff.added_lines(path) for path in diff.changed_files}
+        around = [
+            chunk for chunk in self.store.get_chunks()
+            if any(chunk.start_line <= n <= chunk.end_line for n in touched.get(chunk.path, ()))
+        ]
+        packet = pack_sources(lines + around[:MAX_FILE_CHUNKS])
         user = reliability_impact_user_prompt(
             diff_summary=diff.summary,
-            signals_block=signals_block,
-            blast_radius=blast_block,
-            graph_context=graph.to_markdown(),
+            settings_block=report._table(),
+            importers=report._importers(),
             sources_block=packet.render(),
         )
-
-        raw = self.client.complete(SYSTEM_PROMPT, user)
-        result = validate_citations(raw, packet, self.config.root)
-        references = render_references(result.valid_ids, packet)
-
-        return ReliabilityImpactReport(
-            prose=result.text,
-            references=references,
-            changed_files=diff.changed_files,
-            sensitive=sensitive,
-            blast_radius=blast_radius,
-        )
-
-    def _sensitive_signals(self, diff: DiffResult) -> list[Signal]:
-        """Signals whose lines fall inside the diff's changed hunks.
-
-        If the diff has no parsed hunks for a changed file (e.g. a brand-new
-        file), fall back to treating all of that file's signals as in-scope.
-        """
-        out: list[Signal] = []
-        for path in diff.changed_files:
-            file_signals = self.store.get_signals([path])
-            has_hunks = bool(diff.hunks_for(path))
-            for sig in file_signals:
-                if not has_hunks or diff.line_changed(path, sig.start_line, sig.end_line):
-                    out.append(sig)
-        return out
+        result = validate_citations(self.client.complete(SYSTEM_PROMPT, user), packet, self.config.root)
+        return result.text, render_references(result.valid_ids, packet)

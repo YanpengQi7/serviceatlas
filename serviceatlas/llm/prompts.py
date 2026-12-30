@@ -53,7 +53,7 @@ PAGE_SPECS: list[PageSpec] = [
     PageSpec(
         name="dependencies",
         filename="dependencies.md",
-        title="Dependencies & Blast Radius",
+        title="Dependencies",
         keywords=["import", "client", "db", "database", "redis", "cache", "queue", "kafka",
                   "http", "external", "api", "timeout", "retry"],
         instruction=(
@@ -82,7 +82,7 @@ PAGE_SPECS: list[PageSpec] = [
     PageSpec(
         name="observability",
         filename="observability.md",
-        title="Observability Gaps",
+        title="Observability coverage",
         keywords=["metric", "prometheus", "log", "logger", "logging", "trace", "span",
                   "opentelemetry", "alert", "dashboard", "grafana", "health"],
         instruction=(
@@ -170,47 +170,36 @@ def onboarding_user_prompt(wiki_context: str, sources_block: str) -> str:
 
 def reliability_impact_user_prompt(
     diff_summary: str,
-    signals_block: str,
-    blast_radius: str,
-    graph_context: str,
+    settings_block: str,
+    importers: str,
     sources_block: str,
 ) -> str:
-    """Build the user prompt for PR *reliability* impact analysis."""
+    """Build the user prompt for the review of changed reliability settings."""
     return "\n".join(
         [
             "You are reviewing a pull request for PRODUCTION RELIABILITY risk "
             "(an SRE review, not a style review). Be conservative: if uncertain, "
             "say 'uncertain'. Do NOT claim production impact without evidence.",
             "",
-            "Write exactly these four sections (## headings):",
-            "## Summary",
-            "  One or two sentences on what reliability-sensitive behaviour this "
-            "PR changes.",
-            "## Potential Risks",
-            "  Bullet list. Focus on retries amplifying load, timeout/deadline "
-            "changes, cache/fallback behaviour, queue consumer semantics, "
-            "auth/payment critical paths, new external dependencies, health-check "
-            "changes. Cite [S#].",
-            "## Suggested Reviewer Checklist",
-            "  Actionable checkboxes a reviewer should verify before merge.",
-            "## Runbook Updates Needed",
-            "  Which runbook sections should change, or 'None evident'.",
+            "Write exactly these two sections (### headings):",
+            "### Risks",
+            "  Bullet list, most serious first. Only risks that follow from the "
+            "changed settings below. Cite [S#]. Write 'None evident' if so.",
+            "### Check before merge",
+            "  At most five checkboxes, specific to this change.",
             "",
             "Cite [S#] inline using ONLY the provided source IDs.",
             "",
             "Diff summary:",
             diff_summary or "(none)",
             "",
-            "Reliability-sensitive lines changed by this PR (kind @ location):",
-            signals_block or "(none detected)",
+            "Settings changed, before and after (found without a model):",
+            settings_block,
             "",
-            "Blast radius (modules that depend on the changed files):",
-            blast_radius or "(none detected)",
+            "Files that import the changed files:",
+            importers or "(none found)",
             "",
-            "Dependency graph:",
-            graph_context or "(no graph available)",
-            "",
-            "Sources:",
+            "Sources (new version of the files):",
             sources_block or "(no sources available)",
         ]
     )

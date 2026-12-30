@@ -1,40 +1,12 @@
 from serviceatlas.ask.answerer import QuestionAnswerer, is_onboarding_question
-from serviceatlas.ask.retriever import WikiRetriever, _split_sections
+from serviceatlas.ask.retriever import _split_sections
 from serviceatlas.ingest import ingest
 from serviceatlas.store import MetadataStore
 
 
 def test_split_sections():
-    text = "# Title\nintro\n## A\nbody a\n## B\nbody b\n"
-    secs = _split_sections("p.md", text)
-    headings = {h for h, _ in secs}
-    assert "A" in headings and "B" in headings
-
-
-def test_retriever_prefers_wiki(config):
-    config.docs_dir.mkdir(parents=True, exist_ok=True)
-    (config.docs_dir / "service-overview.md").write_text(
-        "# Service Overview\n## Summary\nThe App class runs the database query loop.\n",
-        encoding="utf-8",
-    )
-    store = MetadataStore(config.db_path)
-    ingest(store, str(config.root))
-    retr = WikiRetriever(config.docs_dir, store)
-    result = retr.retrieve("How does the App database work?")
-    store.close()
-    assert result.sections
-    assert result.sections[0].page == "service-overview.md"
-
-
-def test_retriever_fallback_to_chunks(config):
-    # No wiki pages -> must fall back to source chunks.
-    store = MetadataStore(config.db_path)
-    ingest(store, str(config.root))
-    retr = WikiRetriever(config.docs_dir, store)
-    result = retr.retrieve("Database class query")
-    store.close()
-    assert result.used_fallback
-    assert result.chunks
+    secs = _split_sections("p.md", "# Title\nintro\n## A\nbody a\n## B\nbody b\n")
+    assert {"A", "B"} <= {h for h, _ in secs}
 
 
 def test_onboarding_detection():
@@ -42,10 +14,28 @@ def test_onboarding_detection():
     assert not is_onboarding_question("how does redis work")
 
 
-def test_answerer_with_mock(config):
-    store = MetadataStore(config.db_path)
-    ingest(store, str(config.root))
-    answerer = QuestionAnswerer(config, store, dry_run=True)
-    answer = answerer.answer("Database class query")
-    store.close()
-    assert "Source References" in answer.render()
+def test_without_a_model_the_matching_places_are_listed(config):
+    with MetadataStore(config.db_path) as store:
+        ingest(store, str(config.root))
+        text = QuestionAnswerer(config, store).answer("Database class query").render()
+    assert "No model configured" in text
+    assert "src/db.py:L1-L5" in text
+
+
+def test_citations_from_generated_pages_do_not_reach_the_model(config):
+    """[S1] on a page means that page's source, not the first source of this question."""
+    config.docs_dir.mkdir(parents=True)
+    (config.docs_dir / "runbook.md").write_text("## Database\nThe Database class is slow `[S1]`.\n")
+    prompts = []
+
+    class Client:
+        def complete(self, system, user):
+            prompts.append(user)
+            return "ok"
+
+    with MetadataStore(config.db_path) as store:
+        ingest(store, str(config.root))
+        QuestionAnswerer(config, store, client=Client()).answer("Database class query")
+    context = prompts[0].split("Wiki context:")[1].split("Sources:")[0]
+    assert "The Database class is slow" in context
+    assert "[S1]" not in context

@@ -1,4 +1,4 @@
-"""WikiCompiler — turn stored chunks + graph + signals into the SRE doc set."""
+"""Write the generated docs from stored chunks, graph and signals."""
 
 from __future__ import annotations
 
@@ -25,6 +25,13 @@ from serviceatlas.wiki.citations import (
 )
 
 MAX_CHUNKS_PER_PAGE = 18
+
+# Pages that hold something without a model.
+COMPUTED_PAGES = ("dependencies", "observability")
+
+
+class DocExistsError(RuntimeError):
+    """A file we did not write is in the way."""
 
 
 @dataclass
@@ -53,24 +60,6 @@ def select_chunks(spec: PageSpec, chunks: list[Chunk]) -> list[Chunk]:
     return selected
 
 
-def _related_pages(current: str) -> str:
-    links = [
-        f"- [{spec.title}]({spec.filename})"
-        for spec in PAGE_SPECS
-        if spec.name != current
-    ]
-    return "\n".join(links)
-
-
-def _assemble_body(llm_body: str, references: str, current: str, extra_section: str = "") -> str:
-    middle = f"\n\n{extra_section}" if extra_section else ""
-    return (
-        f"{llm_body.strip()}{middle}\n\n"
-        f"## Source References\n{references}\n\n"
-        f"## Related Pages\n{_related_pages(current)}"
-    )
-
-
 class WikiCompiler:
     """Generates wiki pages, validating citations and preserving human edits."""
 
@@ -79,10 +68,10 @@ class WikiCompiler:
         self.config = config
         self.store = store
         self.dry_run = dry_run
-        self.client = client or get_client(config, dry_run=dry_run)
+        self.client = client or (None if dry_run else get_client(config))
 
     def _extra_context(self, spec: PageSpec, graph: Graph) -> str:
-        """Per-doc context: dependency graph for all docs, signals for ops docs."""
+        """Model context: dependency graph for all docs, signals for ops docs."""
         parts = ["Dependency graph:\n" + graph.to_markdown()]
         if spec.name in ("runbook", "dependencies", "observability"):
             signals_md = self._signals_context()
@@ -120,30 +109,38 @@ class WikiCompiler:
         out_path = self.config.docs_dir / spec.filename
 
         if self.dry_run:
-            print(f"--- DRY RUN: {spec.filename} ---")
-            print(f"  title: {spec.title}")
-            print(f"  selected chunks: {len(selected)}")
-            print(f"  would write to: {out_path}")
+            print(f"{spec.filename}: {len(selected)} source chunks -> {out_path}")
             return PageResult(spec.name, spec.filename, out_path, False, 0, 0)
 
-        raw = self.client.complete(SYSTEM_PROMPT, user)
-        result = validate_citations(raw, packet, self.config.root)
-        references = render_references(result.valid_ids, packet)
-        # The observability doc carries a deterministic coverage table in-body.
-        extra = ""
-        if spec.name == "observability":
-            extra = "## Coverage & Gaps\n" + self._coverage().to_markdown()
-        body = _assemble_body(result.text, references, spec.name, extra_section=extra)
+        sections: list[str] = []
+        valid = invalid = 0
+        if self.client is not None:
+            result = validate_citations(
+                self.client.complete(SYSTEM_PROMPT, user), packet, self.config.root
+            )
+            valid, invalid = len(result.valid_ids), len(result.invalid_ids)
+            sections.append(result.text.strip())
+        sections += self._facts(spec, graph)
+        if self.client is not None:
+            sections.append(f"## Source References\n{render_references(result.valid_ids, packet)}")
 
-        self._write(out_path, spec.title, body)
+        self._write(out_path, spec.title, "\n\n".join(sections))
         return PageResult(
             name=spec.name,
             filename=spec.filename,
             path=out_path,
             written=True,
-            valid_citations=len(result.valid_ids),
-            invalid_citations=len(result.invalid_ids),
+            valid_citations=valid,
+            invalid_citations=invalid,
         )
+
+    def _facts(self, spec: PageSpec, graph: Graph) -> list[str]:
+        """Sections that are computed, not written by a model."""
+        if spec.name == "observability":
+            return ["## Coverage\n" + self._coverage().to_markdown()]
+        if spec.name == "dependencies":
+            return ["## Found in the code\n" + graph.to_markdown()]
+        return []
 
     def _write(self, out_path: Path, title: str, body: str) -> None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -152,11 +149,20 @@ class WikiCompiler:
             if markers.has_markers(existing):
                 out_path.write_text(markers.replace_generated(existing, body), encoding="utf-8")
                 return
+            raise DocExistsError(
+                f"{out_path} exists and has no ServiceAtlas markers, so it is not overwritten. "
+                "Move or delete it first."
+            )
         out_path.write_text(markers.full_page(title, body), encoding="utf-8")
 
     def build(self, only: list[str] | None = None) -> list[PageResult]:
-        """Build all pages, or only the named ones (by spec name)."""
+        """Build all pages, or only the named ones (by spec name).
+
+        Without a model, only the pages in :data:`COMPUTED_PAGES` have content.
+        """
         chunks = self.store.get_chunks()
         graph = build_graph(self.store)
         specs = PAGE_SPECS if only is None else [PAGE_SPEC_BY_NAME[n] for n in only]
+        if self.client is None and not self.dry_run:
+            specs = [s for s in specs if s.name in COMPUTED_PAGES]
         return [self.build_page(spec, chunks, graph) for spec in specs]

@@ -1,8 +1,6 @@
-"""WikiRetriever — wiki-first retrieval with a source-chunk fallback.
+"""Find the generated doc sections and the source chunks that match a question.
 
-Answers should come primarily from the compiled wiki. We score wiki page
-sections against the question first; only when wiki evidence is thin do we pull
-in raw source chunks as supporting evidence.
+Source chunks are always included: they are the only thing an answer can cite.
 """
 
 from __future__ import annotations
@@ -13,11 +11,8 @@ from pathlib import Path
 from serviceatlas.store import Chunk, MetadataStore
 from serviceatlas.textscore import score, tokenize
 
-# Below this best-section score we consider wiki evidence "thin" and reach for
-# source chunks as well.
-WIKI_EVIDENCE_THRESHOLD = 6.0
 MAX_WIKI_SECTIONS = 5
-MAX_FALLBACK_CHUNKS = 8
+MAX_CHUNKS = 8
 
 
 @dataclass
@@ -32,7 +27,6 @@ class WikiSection:
 class RetrievalResult:
     sections: list[WikiSection] = field(default_factory=list)
     chunks: list[Chunk] = field(default_factory=list)
-    used_fallback: bool = False
 
     @property
     def wiki_context(self) -> str:
@@ -85,18 +79,12 @@ class WikiRetriever:
         ]
         scored_sections = [s for s in scored_sections if s.score > 0]
         scored_sections.sort(key=lambda s: s.score, reverse=True)
-        top_sections = scored_sections[:MAX_WIKI_SECTIONS]
 
-        best = top_sections[0].score if top_sections else 0.0
-        result = RetrievalResult(sections=top_sections)
-
-        # 2. Fallback to source chunks when wiki evidence is thin.
-        if best < WIKI_EVIDENCE_THRESHOLD:
-            result.used_fallback = True
-            chunks = self.store.get_chunks()
-            scored_chunks = [(score(terms, c.content, c.path), c) for c in chunks]
-            scored_chunks = [(s, c) for s, c in scored_chunks if s > 0]
-            scored_chunks.sort(key=lambda sc: sc[0], reverse=True)
-            result.chunks = [c for _s, c in scored_chunks[:MAX_FALLBACK_CHUNKS]]
-
-        return result
+        # 2. Score source chunks.
+        scored_chunks = [(score(terms, c.content, c.path), c) for c in self.store.get_chunks()]
+        scored_chunks = [(s, c) for s, c in scored_chunks if s > 0]
+        scored_chunks.sort(key=lambda sc: sc[0], reverse=True)
+        return RetrievalResult(
+            sections=scored_sections[:MAX_WIKI_SECTIONS],
+            chunks=[c for _s, c in scored_chunks[:MAX_CHUNKS]],
+        )

@@ -1,13 +1,8 @@
-"""Observability Gap Analyzer.
+"""Observability coverage: which categories have evidence in the repo.
 
-Deterministically summarises which observability signals are present in the
-codebase and which appear to be missing. Coverage is derived from the located
-reliability/observability signals already in the store, so every "Found" item
-carries real ``file:line`` references and "Missing" means we found no evidence.
-
-This is conservative by construction: it reports *absence of evidence*, not
-proof of absence — the LLM layer is told to frame missing items as likely gaps,
-not certainties.
+"Not found" means no line matched, not that the service has none: dashboards
+and alerts often live in another repository. Tests, lock files and CI config do
+not count as evidence.
 """
 
 from __future__ import annotations
@@ -29,7 +24,7 @@ from serviceatlas.store import MetadataStore, Signal
 CATEGORIES: list[tuple[str, str]] = [
     (HEALTH_CHECK, "Health checks"),
     (METRIC, "Metrics"),
-    (LOG, "Structured logging"),
+    (LOG, "Logging"),
     (TRACE, "Tracing / spans"),
     (ALERT_RULE, "Alert rules"),
     (DASHBOARD, "Dashboards"),
@@ -66,14 +61,14 @@ class ObservabilityCoverage:
         return [c for c in self.categories if not c.present]
 
     def to_markdown(self) -> str:
-        lines = ["### Coverage", "", "| Category | Status | Evidence |", "|----------|--------|----------|"]
+        lines = ["| Category | Status | Evidence |", "|----------|--------|----------|"]
         for c in self.categories:
             if c.present:
                 examples = ", ".join(f"`{r}`" for r in c.refs[:MAX_EXAMPLES])
                 extra = f" (+{c.count - MAX_EXAMPLES} more)" if c.count > MAX_EXAMPLES else ""
-                lines.append(f"| {c.label} | ✅ Found ({c.count}) | {examples}{extra} |")
+                lines.append(f"| {c.label} | Found ({c.count}) | {examples}{extra} |")
             else:
-                lines.append(f"| {c.label} | ⚠️ Not found | — |")
+                lines.append(f"| {c.label} | Not found | — |")
         return "\n".join(lines)
 
 

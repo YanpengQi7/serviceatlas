@@ -1,13 +1,14 @@
-"""Regex-based symbol and dependency extraction.
+"""Symbol, import and external-system extraction.
 
-This is intentionally heuristic (no AST). The goal is "good enough" signal to
-seed the wiki and dependency graph across several languages. The LLM later
-refines these into prose; we only need approximate structure here.
+Python imports come from the syntax tree; everything else is pattern matching
+and therefore approximate.
 """
 
 from __future__ import annotations
 
+import ast
 import re
+import warnings
 from dataclasses import dataclass, field
 
 # --- language detection ------------------------------------------------
@@ -39,12 +40,15 @@ def detect_language(filename: str) -> str:
 
 
 # --- symbol patterns ---------------------------------------------------
-_IMPORT_PATTERNS = [
-    re.compile(r"^\s*import\s+([\w\.]+)", re.M),                       # py / java / go
-    re.compile(r"^\s*from\s+([\w\.]+)\s+import", re.M),               # py
-    re.compile(r"""(?:import|require)\s*\(?\s*['"]([^'"]+)['"]""", re.M),  # js/ts
-    re.compile(r"""^\s*import\s+.*?from\s+['"]([^'"]+)['"]""", re.M),  # es modules
+_PY_IMPORT = re.compile(r"^[ \t]*(?:import[ \t]+([\w.]+)|from[ \t]+([\w.]+)[ \t]+import)", re.M)
+_JS_IMPORTS = [
+    re.compile(r"""\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]"""),     # import("x"), require("x")
+    re.compile(r"""^\s*import\s+['"]([^'"]+)['"]""", re.M),               # import "x"
+    re.compile(r"""^\s*(?:import|export)\b[^'";]*?\bfrom\s*['"]([^'"]+)['"]""", re.M),
 ]
+_JAVA_IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+)", re.M)
+_GO_IMPORT = re.compile(r'^\s*import\s+(?:[\w.]+\s+)?"([^"]+)"', re.M)
+_GO_IMPORT_BLOCK = re.compile(r"^\s*import\s*\((.*?)^\s*\)", re.M | re.S)
 
 _CLASS_PATTERNS = [
     re.compile(r"^\s*class\s+(\w+)", re.M),                            # py/java/ts
@@ -70,20 +74,23 @@ _ROUTE_PATTERNS = [
 ]
 
 # --- external system signals ------------------------------------------
-# Map a regex (matched against file content) to (kind, target label).
+# (pattern, kind, target label), searched in code and config of the service.
 _SYSTEM_SIGNALS: list[tuple[re.Pattern[str], str, str]] = [
     (re.compile(r"\bredis\b", re.I), "cache", "Redis"),
     (re.compile(r"\bmemcache", re.I), "cache", "Memcached"),
-    (re.compile(r"\b(psycopg|postgres|pg\.Pool|asyncpg)\b", re.I), "db", "PostgreSQL"),
-    (re.compile(r"\b(mysql|mariadb)\b", re.I), "db", "MySQL"),
-    (re.compile(r"\b(sqlite3|sqlite)\b", re.I), "db", "SQLite"),
+    (re.compile(r"\b(psycopg\d?|postgres(ql)?|asyncpg|pgx|lib/pq)\b|\bpg\.Pool\b", re.I), "db", "PostgreSQL"),
+    (re.compile(r"\b(mysql\w*|mariadb|pymysql)\b", re.I), "db", "MySQL"),
+    (re.compile(r"\bsqlite3?\b", re.I), "db", "SQLite"),
     (re.compile(r"\b(mongoose|pymongo|mongodb)\b", re.I), "db", "MongoDB"),
-    (re.compile(r"\b(sqlalchemy|prisma|typeorm|sequelize|gorm)\b", re.I), "db", "Database (ORM)"),
-    (re.compile(r"\b(kafka|confluent)\b", re.I), "queue", "Kafka"),
-    (re.compile(r"\b(rabbitmq|amqp|pika)\b", re.I), "queue", "RabbitMQ"),
-    (re.compile(r"\b(celery|bull|sidekiq|sqs)\b", re.I), "queue", "Task queue"),
-    (re.compile(r"\b(requests|httpx|axios|fetch|http\.Client)\b"), "http", "HTTP client"),
+    (re.compile(r"\b(sqlalchemy|@prisma/client|typeorm|sequelize|gorm)\b", re.I), "db", "Database (ORM)"),
+    (re.compile(r"\b(kafka\w*|confluent_kafka)\b", re.I), "queue", "Kafka"),
+    (re.compile(r"\b(rabbitmq|amqplib|amqp|pika)\b", re.I), "queue", "RabbitMQ"),
+    (re.compile(r"\b(celery|bullmq|sidekiq|sqs)\b", re.I), "queue", "Task queue"),
 ]
+_HTTP_CLIENT = re.compile(
+    r"^\s*(import|from)\s+(requests|httpx|aiohttp)\b|\baxios\b|\bfetch\(|\bhttp\.(Client|Get|Post)\b"
+    r"|\bHttpClient\b", re.M)
+_CODE = ("python", "typescript", "javascript", "java", "go")
 
 
 @dataclass
@@ -110,42 +117,55 @@ def _collect(patterns: list[re.Pattern[str]], text: str, group: int = 1) -> list
     return found
 
 
+def _python_imports(content: str) -> list[str]:
+    """Absolute and relative modules; ``from a import b`` gives ``a`` and ``a.b``."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(content)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return [a or b for a, b in _PY_IMPORT.findall(content)]
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = "." * node.level + (node.module or "")
+            joiner = "" if base.endswith(".") else "."
+            found.append(base)
+            found += [f"{base}{joiner}{alias.name}" for alias in node.names if alias.name != "*"]
+    return found
+
+
+def extract_imports(content: str, language: str) -> list[str]:
+    found: list[str] = []
+    if language == "python":
+        found = _python_imports(content)
+    elif language in ("javascript", "typescript"):
+        found = [m for pattern in _JS_IMPORTS for m in pattern.findall(content)]
+    elif language == "java":
+        found = _JAVA_IMPORT.findall(content)
+    elif language == "go":
+        found = _GO_IMPORT.findall(content)
+        for block in _GO_IMPORT_BLOCK.findall(content):
+            found += re.findall(r'"([^"]+)"', block)
+    return list(dict.fromkeys(found))
+
+
 def extract(content: str, language: str) -> Extraction:
-    """Extract symbols, routes, and external-system signals from file content."""
-
+    """Extract symbols, routes, and external systems from file content."""
     ex = Extraction()
-
-    if language in ("markdown", "json", "yaml", "toml", "terraform", "text"):
-        # Still detect external systems in config/docs; skip code symbols.
-        ex.systems = _detect_systems(content)
+    if language not in ("markdown", "text"):
+        ex.systems = [(kind, target) for pat, kind, target in _SYSTEM_SIGNALS if pat.search(content)]
+    if language not in _CODE:
         return ex
+    if _HTTP_CLIENT.search(content):
+        ex.systems.append(("http", "HTTP client"))
 
-    ex.imports = _collect(_IMPORT_PATTERNS, content)
+    ex.imports = extract_imports(content, language)
     ex.classes = _collect(_CLASS_PATTERNS, content)
     ex.functions = _collect(_FUNCTION_PATTERNS, content)
-
-    routes: list[str] = []
-    seen_routes: set[str] = set()
-    for pat in _ROUTE_PATTERNS:
-        for m in pat.finditer(content):
-            method, path = m.group(1).upper(), m.group(2)
-            label = f"{method} {path}"
-            if label not in seen_routes:
-                seen_routes.add(label)
-                routes.append(label)
-    ex.routes = routes
-
-    ex.systems = _detect_systems(content)
+    ex.routes = list(dict.fromkeys(
+        f"{m.group(1).upper()} {m.group(2)}" for pat in _ROUTE_PATTERNS for m in pat.finditer(content)
+    ))
     return ex
-
-
-def _detect_systems(content: str) -> list[tuple[str, str]]:
-    systems: list[tuple[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-    for pat, kind, target in _SYSTEM_SIGNALS:
-        if pat.search(content):
-            key = (kind, target)
-            if key not in seen:
-                seen.add(key)
-                systems.append(key)
-    return systems

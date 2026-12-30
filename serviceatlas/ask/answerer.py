@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from serviceatlas.config import Config
@@ -18,7 +19,6 @@ _ONBOARDING_HINTS = ("onboarding", "new hire", "new-hire", "get started", "ramp 
 class Answer:
     text: str
     references: str
-    used_fallback: bool
     valid_citations: int
 
     def render(self) -> str:
@@ -31,11 +31,10 @@ def is_onboarding_question(question: str) -> bool:
 
 
 class QuestionAnswerer:
-    def __init__(self, config: Config, store: MetadataStore, client: LLMClient | None = None,
-                 dry_run: bool = False):
+    def __init__(self, config: Config, store: MetadataStore, client: LLMClient | None = None):
         self.config = config
         self.store = store
-        self.client = client or get_client(config, dry_run=dry_run)
+        self.client = client or get_client(config)
 
     def answer(self, question: str) -> Answer:
         from serviceatlas.ask.retriever import WikiRetriever  # local import avoids cycle
@@ -45,7 +44,17 @@ class QuestionAnswerer:
 
         packet = pack_sources(retrieval.chunks)
         sources_block = packet.render()
-        wiki_context = retrieval.wiki_context
+        if self.client is None:
+            listing = "\n".join(f"- `{s.ref}`" for s in packet.sources)
+            return Answer(
+                text="No model configured, so there is no written answer. "
+                     "These places match the words of the question best.",
+                references=listing or "_No match._",
+                valid_citations=len(packet.sources),
+            )
+        # [S1] in a generated page means that page's first source, not ours. Left
+        # in, the model could copy it and it would pass validation as our S1.
+        wiki_context = re.sub(r"`?\[S\d+\]`?", "", retrieval.wiki_context)
 
         if is_onboarding_question(question):
             user = onboarding_user_prompt(wiki_context, sources_block)
@@ -59,6 +68,5 @@ class QuestionAnswerer:
         return Answer(
             text=result.text.strip(),
             references=references,
-            used_fallback=retrieval.used_fallback,
             valid_citations=len(result.valid_ids),
         )

@@ -108,7 +108,7 @@ class Signal:
 
     @property
     def ref(self) -> str:
-        return f"{self.path}:L{self.start_line}-L{self.end_line}"
+        return f"{self.path}:{self.start_line}"
 
 
 class MetadataStore:
@@ -133,17 +133,6 @@ class MetadataStore:
         self.close()
 
     # --- writes --------------------------------------------------------
-    def clear_paths(self, paths: list[str]) -> None:
-        """Remove all rows associated with the given file paths (for re-ingest)."""
-        if not paths:
-            return
-        marks = ",".join("?" for _ in paths)
-        self.conn.execute(f"DELETE FROM files WHERE path IN ({marks})", paths)
-        self.conn.execute(f"DELETE FROM chunks WHERE path IN ({marks})", paths)
-        self.conn.execute(f"DELETE FROM deps WHERE src_path IN ({marks})", paths)
-        self.conn.execute(f"DELETE FROM signals WHERE path IN ({marks})", paths)
-        self.conn.commit()
-
     def clear_all(self) -> None:
         self.conn.executescript(
             "DELETE FROM files; DELETE FROM chunks; DELETE FROM deps; DELETE FROM signals;"

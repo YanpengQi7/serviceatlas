@@ -35,9 +35,9 @@ def tmp_repo(tmp_path: Path) -> Path:
 def config(tmp_repo: Path) -> Config:
     return Config(
         root=tmp_repo,
-        model="mock",
+        model="none",
         api_key=None,
         base_url=None,
-        use_mock=True,
+        llm_off=True,
         temperature=0.1,
     )
