@@ -23,6 +23,13 @@ from serviceatlas.scan.configfiles import config_format, not_settings
 from serviceatlas.scan.extract import detect_language
 from serviceatlas.scan.paths import is_service_file
 from serviceatlas.scan.reliability import is_comment
+from serviceatlas.scan.secrets import (
+    after_credential,
+    credential_in_code,
+    names_credential,
+    plain_value,
+    safe_key,
+)
 from serviceatlas.scan.yamlpath import key_parents
 from serviceatlas.update.gitdiff import DiffResult, Hunk
 
@@ -128,6 +135,7 @@ _WORDS = {"dockerfile", "ini", "conf"}  # a value ends at the next space
 # `spring.mvc.async.request-timeout=30s`, and in .conf files also `proxy_read_timeout 60s;`.
 _INI_LINE = re.compile(r"\s*(?:export\s+)?([A-Za-z_][\w.\[\]-]*)\s*(?:\+?=|:)\s*(.+)")
 _CONF_LINE = re.compile(r"\s*([A-Za-z_][\w.-]*(?:(?<=timeout)\s+[a-z-]+(?=\s+\S+\s*$))?)(?:\s*(?:\+?=|:)\s*|\s+)(.+)")
+_STATEMENT = re.compile(r"""(?:"[^"]*"|'[^']*'|;(?!\s|$)|[^;])*""")
 _LINE_END = re.compile(r"\s+[#;].*$|\s*[;,]\s*$|\s+$")
 
 
@@ -178,7 +186,15 @@ class SettingChange:
     @property
     def shown_name(self) -> str:
         """The name, in YAML with up to two keys above it: ``web.livenessProbe.periodSeconds``."""
-        return ".".join([*(self.after or self.before).parents[-MAX_PARENTS:], self.name])
+        return ".".join([*map(safe_key, (self.after or self.before).parents[-MAX_PARENTS:]), self.name])
+
+    def can_show(self, value: str) -> bool:
+        """False if the value may hold a credential."""
+        if not self.in_config:
+            return not credential_in_code(self.name, value)
+        rest = after_credential(self.name)
+        # `password_reset_timeout` is a timeout, `retry_password_prod` is no retry.
+        return (rest is None or _kind_of(rest) is not None) and plain_value(value)
 
     @property
     def where(self) -> str:
@@ -320,11 +336,16 @@ def _go_flags(text: str, line: int, below: list[str]) -> list[tuple[Setting, int
 
 def _whole_line(text: str, line: int, language: str) -> Setting | None:
     """The setting of a line that is one name and one value."""
+    if language == "conf":  # HAProxy: `timeout http-request 10s  # slow clients`
+        text = re.sub(r"\s+#.*$", "", text)
     match = (_CONF_LINE if language == "conf" else _INI_LINE).match(text)
     if not match or not (
             kind := _kind_of(match[1], language) or _kind_of(match[1].rsplit(".", 1)[-1], language)):
         return None
-    value = _LINE_END.sub("", match[2])
+    value = match[2]
+    if language == "conf":  # `proxy_read_timeout 60s; proxy_buffering off;`
+        value = _STATEMENT.match(value)[0]
+    value = _LINE_END.sub("", value)
     return Setting(kind, match[1], value, line, text.strip(), line) if value and value != "{" else None
 
 
@@ -363,11 +384,19 @@ def settings_in(text: str, line: int, language: str, below: list[str] | None = N
         assign = _ASSIGN.match(rest)
         more = 0
         is_flag = language not in _CODE and text[:match.start()].endswith("-")
-        if (is_flag and rest[:1] in "= ") or (language in _WORDS and assign):
+        # `connect_timeout=10` in a URL or a connection string ends before the next parameter.
+        in_query = text[:match.start()].endswith(("?", "&"))
+        in_string = (language not in _CODE and assign and assign[0] == "=" and rest[:1] == "="
+                     and (in_query or _open_quote(text, match.start()) is not None))
+        if (is_flag and rest[:1] in "= ") or (language in _WORDS and assign) or in_string:
             word = _WORD.match(rest)
             if not word or _FLAG.match(word[1]):
                 continue
             start, value = match.end() + word.start(1), word[1].rstrip(";")
+            if in_query:
+                value = value.split("&")[0]
+            if in_string:  # `python -c "urlopen(u, timeout=3).read()"`
+                value = _value_at(value, 0)
             if value.endswith("}") and "{" not in value:  # `{$HTTP_TIMEOUT:30}`
                 value = value.rstrip("}")
         elif assign:
@@ -512,6 +541,8 @@ def _is_worth_reporting(change: SettingChange) -> bool:
     of a value, so at least one side has to be concrete."""
     if change.kind == ENV_VAR:
         return True
+    if change.in_config and names_credential(change.name):
+        return False
     values = [s.value for s in (change.before, change.after) if s]
     if (_UI_NAME.fullmatch(change.name) and all(map(_UI_VALUE.fullmatch, values))
             and detect_language(change.path) in {"javascript", "typescript"}):

@@ -150,3 +150,14 @@ def test_quotes_and_a_long_comment_are_not_a_change():
 def test_code_is_marked():
     assert _rows("a.py", "", "TIMEOUT = 5") == [("added", "TIMEOUT", None, "5", False)]
     assert _rows("Cargo.toml", "", "timeout = 5") == [("added", "timeout", None, "5", False)]
+
+
+@pytest.mark.parametrize(("path", "line", "name", "value"), [
+    ("nginx.conf", "proxy_connect_timeout 5s;  # slow", "proxy_connect_timeout", "5s"),
+    ("nginx.conf", "proxy_read_timeout 60s; proxy_buffering off;", "proxy_read_timeout", "60s"),
+    ("haproxy.cfg", "timeout http-keep-alive 10s  # slow", "timeout http-keep-alive", "10s"),
+    ("a.yaml", 'params: "wait=green&timeout=1s"', "timeout", "1s"),
+    ("a.yaml", """cmd: python -c "urlopen(u, timeout=3).read()\"""", "timeout", "3"),
+])
+def test_value_ends_where_the_next_thing_starts(path, line, name, value):
+    assert _rows(path, "", line) == [("added", name, None, value, True)]

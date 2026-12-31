@@ -29,6 +29,7 @@ MAX_FILE_CHUNKS = 10
 MAX_ROWS = 40
 MAX_IMPORTERS = 8
 MAX_VALUE = 60
+HIDDEN = "not shown"
 _LONG_TEXT = re.compile(r"""(["'])[^"']{20,}\1""")
 
 
@@ -45,6 +46,7 @@ def code(text: str, limit: int = MAX_VALUE) -> str:
 def _values(change: SettingChange) -> tuple[str, str]:
     """Before and after. Long values are cut to the part that differs."""
     before, after = (s.value if s else None for s in (change.before, change.after))
+    hidden = not all(change.can_show(v) for v in (before, after) if v)
     # A long description would push the number out of sight.
     short = [_LONG_TEXT.sub(r"\1…\1", v) if v and len(v) > MAX_VALUE else v for v in (before, after)]
     if short[0] != short[1]:
@@ -58,6 +60,8 @@ def _values(change: SettingChange) -> tuple[str, str]:
     def show(value: str | None) -> str:
         if value is None:
             return "—"
+        if hidden:
+            return HIDDEN
         return code(value, MAX_VALUE) if value else "no default here"
 
     return show(before), show(after)
@@ -94,7 +98,9 @@ class ReliabilityImpactReport:
                 f"| {code(c.where, 160)}{' (old file)' if c.after is None else ''} |"
             )
         if len(self.changes) > MAX_ROWS:
-            rows.append(f"\n{len(self.changes) - MAX_ROWS} more not shown.")
+            rows.append(f"\n{len(self.changes) - MAX_ROWS} more rows.")
+        if any(f"| {HIDDEN} |" in row for row in rows):
+            rows.append(f"\n*{HIDDEN}*: this is no plain number, duration or word, so it may hold a credential. See the diff.")
         return "\n".join(rows)
 
     def _importers(self) -> str:

@@ -96,6 +96,16 @@ for example `--timeout=30` in the `args` of a container or the `CMD` of a Docker
 It does not judge the change. Whether 116 connections are enough is for you to
 decide.
 
+### Credentials
+
+`.env` and similar files hold passwords next to timeouts. A setting whose name ends in a word
+such as `TOKEN`, `PASSWORD` or `API_KEY` is not reported. A value in a configuration file is
+shown only if it consists of numbers, durations, switches, words, constants and references to
+them; otherwise the report says *not shown*, and the value is only in the diff. In program code
+(`--include-code`) values that look like a credential are held back, which is less strict. A
+credential that is a plain word or number, under a name that does not say so, cannot be
+recognized.
+
 ### Which files
 
 Only configuration files, by name and type:
@@ -180,7 +190,8 @@ writes a service overview and a runbook, and `ask` writes an answer. The code fo
 this is tested only against a local stand-in for the API. I have not measured how
 good the text is.
 
-- **Excerpts of your code are sent to the API.** They are not checked for secrets.
+- **Excerpts of your code are sent to the API.** They are not checked for secrets, and the
+  review, which is part of the comment, could repeat one.
 - Line references that do not exist are removed. Nothing checks that an existing
   line supports the sentence next to it.
 
