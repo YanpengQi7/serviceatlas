@@ -40,7 +40,7 @@ jobs:
       - uses: YanpengQi7/serviceatlas@main
 ```
 
-It keeps one comment up to date, and writes none when there is nothing to
+It keeps one comment per `path` up to date, and writes none when there is nothing to
 report. The report is also in the job summary. Pull requests from forks get a
 read-only token from GitHub, so for them there is only the summary.
 

@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
-# Keep one comment on the pull request up to date. No findings, no comment.
+# Keep one comment per analysed directory up to date. No findings, no comment.
 set -euo pipefail
 
-marker='<!-- serviceatlas-impact -->'
+export MARKER='<!-- serviceatlas-impact -->'
+about=""
+if [ "${INPUT_PATH:-.}" != "." ]; then
+  # A workflow can check several directories. Each needs a comment of its own, or
+  # the last step would replace or withdraw the report of the others.
+  MARKER="<!-- serviceatlas-impact: $INPUT_PATH -->"
+  about="Directory: \`$INPUT_PATH\`"$'\n\n'
+fi
 comments="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
 body="$(mktemp)"
 
@@ -12,13 +19,13 @@ fail() {
   exit 0
 }
 
-ids="$(gh api --paginate "$comments" --jq ".[] | select(.body | startswith(\"$marker\")) | .id")" || fail
+ids="$(gh api --paginate "$comments" --jq '.[] | select(.body | startswith(env.MARKER)) | .id')" || fail
 existing="${ids%%$'\n'*}"
 
 if [ -n "${REPORT:-}" ]; then
-  { echo "$marker"; head -c 60000 "$REPORT"; } > "$body"
+  { printf '%s\n%s' "$MARKER" "$about"; head -c 60000 "$REPORT"; } > "$body"
 elif [ -n "$existing" ]; then
-  { echo "$marker"; echo "The last push no longer changes a reliability setting."; } > "$body"
+  { printf '%s\n%s' "$MARKER" "$about"; echo "The last push no longer changes a reliability setting."; } > "$body"
 else
   exit 0
 fi
