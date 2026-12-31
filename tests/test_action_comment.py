@@ -55,16 +55,34 @@ def test_each_directory_has_its_own_comment(comment):
 
 @pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
 def test_only_the_comment_of_this_directory_is_replaced(comment):
+    bot = {"user": {"type": "Bot"}, "author_association": "NONE"}
     pages = json.dumps([
-        {"id": 1, "body": "about <!-- serviceatlas-impact -->"},
-        {"id": 2, "body": "<!-- serviceatlas-impact -->\nreport"},
-        {"id": 3, "body": "<!-- serviceatlas-impact: services/pay -->\nreport"},
+        {"id": 1, "body": "about <!-- serviceatlas-impact -->", **bot},
+        {"id": 2, "body": "<!-- serviceatlas-impact -->\nreport", **bot},
+        {"id": 3, "body": "<!-- serviceatlas-impact: services/pay -->\nreport", **bot},
     ])
     for path, number in ((".", 2), ("services/pay", 3)):
         log, _ = comment(INPUT_PATH=path, COMMENTS=pages)
         assert f"--method PATCH repos/o/r/issues/comments/{number} " in log
     log, _ = comment(INPUT_PATH="services/other", COMMENTS=pages)
     assert "--method POST" in log
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
+def test_comment_of_an_outsider_is_not_taken_over(comment):
+    def written_by(number, kind, association):
+        return {"id": number, "body": "<!-- serviceatlas-impact -->\nreport",
+                "user": {"type": kind}, "author_association": association}
+
+    outsider = written_by(1, "User", "NONE")
+    log, _ = comment(COMMENTS=json.dumps([outsider]))
+    assert "--method POST" in log and "PATCH" not in log
+    log, _ = comment(found=False, COMMENTS=json.dumps([outsider]))
+    assert "--method" not in log
+    # The token can also belong to a person who works on the repository.
+    for own in (written_by(2, "Bot", "NONE"), written_by(2, "User", "MEMBER")):
+        log, _ = comment(COMMENTS=json.dumps([outsider, own]))
+        assert "--method PATCH repos/o/r/issues/comments/2 " in log
 
 
 def test_second_report_replaces_the_first(comment):

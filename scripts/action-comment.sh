@@ -19,7 +19,10 @@ fail() {
   exit 0
 }
 
-ids="$(gh api --paginate "$comments" --jq '.[] | select(.body | startswith(env.MARKER)) | .id')" || fail
+# Anyone can write a comment that starts with the marker, so only those of a bot or of
+# somebody who works on the repository (whose token may be in use) count.
+ids="$(gh api --paginate "$comments" --jq '.[] | select(.body | startswith(env.MARKER))
+  | select(.user.type == "Bot" or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .id')" || fail
 existing="${ids%%$'\n'*}"
 
 if [ -n "${REPORT:-}" ]; then
