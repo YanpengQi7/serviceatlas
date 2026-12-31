@@ -100,7 +100,9 @@ that read the diffs before it saw any report, so check them yourself:
 
 It misses:
 
-- values that span several lines, such as a flag whose default is on its own line
+- values on another line than the name, such as a flag whose default is on its own
+  line. A wrapped call such as `timeout=Timeout(` and the `name:` and `value:` lines
+  of a Kubernetes variable are read together.
 - settings passed as text, such as `setProperty("mail.smtp.timeout", "10000")`
 - `setTimeout(...)`, because in browser code it is nearly always a timer
 - file types it does not read, such as `.vue`, `.sh`, `.env` and Jsonnet

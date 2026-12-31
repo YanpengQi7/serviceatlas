@@ -6,8 +6,9 @@ read and compared by name and value, so the result can say "timeout went from
 30 to 1" or "the timeout is gone". A line that only mentions the word does not
 count, and neither does a setting that moved without changing.
 
-This is pattern matching on single lines, not parsing. It cannot see a value
-that spans lines or is computed somewhere else.
+This is pattern matching, not parsing. It reads one line at a time, plus the
+rest of a call that is wrapped over several lines and the ``name:`` line above
+a ``value:``. It cannot see a value that is computed somewhere else.
 """
 
 from __future__ import annotations
@@ -66,12 +67,23 @@ _ENV_JS = re.compile(r"process\.env\.([A-Za-z0-9_]+)\s*(?:(?:\|\||\?\?)\s*)?")
 _DECLARATION = re.compile(r"\b(def|func|function|class|interface|type|import|from)\s+$")
 # `timeout: float` declares a type, it does not set anything.
 _TYPE_ONLY = re.compile(r"^(number|string|boolean|any|unknown|undefined|null|NodeJS\.\w+|[ |])+$")
+# The value of a command line flag (`--timeout=5 --other`) ends at the next space.
+_WORD = re.compile(
+    r"""=?\s*("[^"]*"|'[^']*'|(?:\{\{.*?\}\}|\$\{[^}]*\}|[^\s"',\]])+)""")
+# A pair such as `- name: HTTP_TIMEOUT` with `value: "30"`, on one or two lines.
+_NAME_VALUE = re.compile(
+    r"""(?:^|[\s{,-])["']?name["']?\s*[:=]\s*["']?([\w.-]+)["']?\s*,?\s*
+        ["']?value["']?\s*[:=]\s*""", re.X | re.I)
+# Environment variables and constants: the name alone says which setting it is.
+_CONSTANT_NAME = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)+")
+MAX_CALL_LINES = 20
 # A concrete value: a number, a switch, or a named constant.
 _CONCRETE = re.compile(r"\d|\b([Tt]rue|[Ff]alse)\b|\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b")
 
 _LANGUAGES = {"python", "typescript", "javascript", "java", "go", "yaml", "json", "toml",
               "terraform", "dockerfile"}
 _CODE = {"python", "typescript", "javascript", "java", "go"}
+_CONFIG = {"yaml", "json", "terraform"}
 
 
 @dataclass(frozen=True)
@@ -81,6 +93,7 @@ class Setting:
     value: str
     line: int
     text: str
+    end: int = 0  # last line of the value, if that is not ``line``
 
 
 @dataclass(frozen=True)
@@ -158,8 +171,62 @@ def _call_arguments(text: str) -> str:
     return text[1:].strip()
 
 
-def settings_in(text: str, line: int, language: str) -> list[Setting]:
-    """All settings on one line of source."""
+def _open_call(text: str) -> bool:
+    """True if ``text`` ends inside the parentheses of a call, and in no other bracket."""
+    stack: list[str] = []
+    quote = ""
+    for i, ch in enumerate(text):
+        if quote:
+            if ch == quote and text[i - 1] != "\\":
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        elif ch in "([{":
+            stack.append(ch)
+        elif ch in ")]}" and stack:
+            stack.pop()
+    return not quote and bool(stack) and set(stack) == {"("}
+
+
+def _without_comment(text: str) -> str:
+    quote = ""
+    for i, ch in enumerate(text):
+        if quote:
+            if ch == quote and text[i - 1] != "\\":
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        elif text.startswith(("#", "//"), i) and (i == 0 or text[i - 1].isspace()):
+            return text[:i].strip()
+    return text.strip()
+
+
+def _without_parentheses(value: str) -> str:
+    """``(30)`` -> ``30``. A formatter adds these to wrap a long value."""
+    if value.startswith("(") and value.endswith(")") and len(value) > 2:
+        inner = _value_at(value, 1)
+        if len(inner) == len(value) - 2:
+            return inner
+    return value
+
+
+def _whole_call(text: str, start: int, below: list[str]) -> tuple[str, int]:
+    """``text`` with the lines below it that finish the call open at its end, and
+    how many lines those are. Unchanged if the call does not end there."""
+    first = _without_comment(text[start:])
+    if not below or not _open_call(first):
+        return text, 0
+    joined = text[:start] + first
+    for count, extra in enumerate(below[:MAX_CALL_LINES], start=1):
+        extra = _without_comment(extra)
+        joined += extra if joined.endswith("(") or extra.startswith((")", ".")) else f" {extra}"
+        if not _open_call(joined[start:]):
+            return joined[:start] + joined[start:].replace(",)", ")"), count
+    return text, 0
+
+
+def settings_in(text: str, line: int, language: str, below: list[str] | None = None) -> list[Setting]:
+    """All settings on one line of source. ``below`` are the lines that follow it."""
     if len(text) > 400 or is_comment(text, language):
         return []
     found: list[Setting] = []
@@ -182,38 +249,78 @@ def settings_in(text: str, line: int, language: str) -> list[Setting]:
             if opened is not None and not (opened == match.start() - 1 and rest[:1] in "\"'"):
                 continue
         assign = _ASSIGN.match(rest)
-        if assign:
+        more = 0
+        is_flag = language not in _CODE and text[:match.start()].endswith("-")
+        if (is_flag and rest[:1] in "= ") or (language == "dockerfile" and assign):
+            word = _WORD.match(rest)
+            if not word or word[1].startswith("-"):
+                continue
+            start, value = match.end() + word.start(1), word[1]
+        elif assign:
             start = match.end() + assign.end()
-            value = _value_at(text, start)
+            whole, more = _whole_call(text, start, below or [])
+            value = _without_parentheses(_value_at(whole, start))
             bare_colon = assign[0].strip() == ":"
             if bare_colon and (language == "python" or _TYPE_ONLY.match(value)):
                 continue
         elif (language in _CODE and rest.startswith("(")
               and not _DECLARATION.search(text[:match.start()])):
             start = match.end()
-            value = _call_arguments(rest)
+            whole, more = _whole_call(text, start, below or [])
+            value = _call_arguments(whole[start:])
         else:
             continue
         if value:
             covered[kind] = start + len(value)
-            found.append(Setting(kind, match[0], value, line, stripped))
+            found.append(Setting(kind, match[0], value, line, stripped, line + more))
     return found
 
 
-def _collect(lines: list[tuple[int, str]], language: str) -> list[Setting]:
-    return [s for no, text in lines for s in settings_in(text, no, language)]
+def _named_value(above: str, text: str, line: int, language: str) -> list[Setting]:
+    """``- name: HTTP_TIMEOUT`` and ``value: "30"``, the usual form in Kubernetes."""
+    if language not in _CONFIG or is_comment(text, language) or is_comment(above, language):
+        return []
+    both = f"{above}\n{text}"
+    if len(both) > 400:
+        return []
+    found = []
+    for match in _NAME_VALUE.finditer(both):
+        kind = _kind_of(match[1])
+        value = _value_at(both, match.end())
+        if kind and value and match.end() > len(above) + 1:
+            found.append(Setting(kind, match[1], value, line, f"{match[1]}: {value}", line))
+    return found
+
+
+def _collect(lines: list[tuple[int, str]], language: str, above: str) -> list[Setting]:
+    found: list[Setting] = []
+    covered: dict[str, int] = {}  # kind -> last line of a wrapped call further up
+    texts = [text for _, text in lines]
+    for i, (no, text) in enumerate(lines):
+        here = settings_in(text, no, language, texts[i + 1:i + 1 + MAX_CALL_LINES])
+        here = [s for s in here if covered.get(s.kind, 0) < no]
+        for s in here:
+            covered[s.kind] = max(s.end, covered.get(s.kind, 0))
+        found += here + _named_value(texts[i - 1] if i else above, text, no, language)
+    return found
+
+
+def _key(setting: Setting) -> tuple[str, str]:
+    """Name and value without layout, so that a formatter does not change a setting."""
+    value = re.sub(r"\s+", "", setting.value).replace("'", '"').replace(",)", ")")
+    return setting.name, value
 
 
 def _drop_equal(before: list[Setting], after: list[Setting]) -> tuple[list[Setting], list[Setting]]:
     """Remove settings that appear on both sides with the same name and value."""
-    common = Counter((s.name, s.value) for s in before) & Counter((s.name, s.value) for s in after)
+    common = Counter(map(_key, before)) & Counter(map(_key, after))
 
     def rest(items: list[Setting]) -> list[Setting]:
         left = Counter(common)
         out = []
         for s in items:
-            if left[(s.name, s.value)] > 0:
-                left[(s.name, s.value)] -= 1
+            if left[_key(s)] > 0:
+                left[_key(s)] -= 1
             else:
                 out.append(s)
         return out
@@ -222,7 +329,8 @@ def _drop_equal(before: list[Setting], after: list[Setting]) -> tuple[list[Setti
 
 
 def _compare(path: str, hunk: Hunk, language: str) -> list[SettingChange]:
-    before, after = _drop_equal(_collect(hunk.removed, language), _collect(hunk.added, language))
+    before, after = _drop_equal(
+        _collect(hunk.removed, language, hunk.before), _collect(hunk.added, language, hunk.before))
     changes: list[SettingChange] = []
     for old in before:
         new = next((s for s in after if s.name == old.name and s.kind == old.kind), None)
@@ -256,6 +364,16 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
+def _moved_in_file(changes: list[SettingChange]) -> set[tuple[str, str, str]]:
+    """Variables and constants that a file loses in one place and gains, with the
+    same value, in another."""
+    sides: dict[str, set[tuple[str, str, str]]] = {"removed": set(), "added": set()}
+    for c in changes:
+        if c.action in sides and (c.kind == ENV_VAR or _CONSTANT_NAME.fullmatch(c.name)):
+            sides[c.action].add((c.path, *_key(c.before or c.after)))
+    return sides["removed"] & sides["added"]
+
+
 def changed_settings(diff: DiffResult) -> list[SettingChange]:
     """Settings changed by the diff: removed first, then changed, then added."""
     changes: list[SettingChange] = []
@@ -271,10 +389,14 @@ def changed_settings(diff: DiffResult) -> list[SettingChange]:
     gone = {_squash(c.before.text) for c in changes if c.action == "removed"}
     new = {_squash(c.after.text) for c in changes if c.action == "added"}
     moved = gone & new
+    in_file = _moved_in_file(changes)
     kept = [
         c for c in changes
         if _is_worth_reporting(c)
-        and (c.action == "changed" or _squash((c.before or c.after).text) not in moved)
+        and (c.action == "changed" or (
+            _squash((c.before or c.after).text) not in moved
+            and (c.path, *_key(c.before or c.after)) not in in_file
+        ))
     ]
     order = {"removed": 0, "changed": 1, "added": 2}
     return sorted(kept, key=lambda c: (order[c.action], c.path, (c.after or c.before).line))
