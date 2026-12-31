@@ -11,7 +11,12 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-_KEY = re.compile(r"""^(\s*)((?:-\s+)*)(?:"([^"]+)"|'([^']+)'|([\w./$-]+))\s*:(?=\s|$)(.*)""")
+# A plain key can hold almost anything: `/users/{id}`, `GET /users`, `{{ .name }}`. One
+# that is not seen would leave the settings below it under the key before.
+_KEY = re.compile(
+    r"""^(\s*+)((?:-\s++)*+)(?:"([^"]+)"|'([^']+)'
+        |((?:\{\{[^{}]*\}\}|[^\s"'#{}\[\]:,|>%])(?:[^\s:]|:(?=\S)|\s++(?![:\#]))*+)
+        )\s*:(?=\s|$)(.*)""", re.X)
 _ITEM_NAME = re.compile(r"""\s*(["']?)([\w.-]+)\1\s*(?:\s#.*)?$""")
 # These hold every workload or container, so they do not tell two of them apart.
 _WRAPPERS = {"spec", "template", "containers", "initContainers", "services"}
@@ -43,8 +48,8 @@ def key_parents(lines: Mapping[int, str]) -> dict[int, tuple[str, tuple[str, ...
         key = match[3] or match[4] or match[5]
         while levels and not levels[-1].holds(start, is_item):
             levels.pop()
-        if is_item:
-            levels.append(_Level(start, is_item=True))
+        # `- - name: a` opens two lists.
+        levels += [_Level(start + i, is_item=True) for i, ch in enumerate(match[2]) if ch == "-"]
         if key == "name" and levels and levels[-1].is_item and (name := _ITEM_NAME.match(match[6])):
             levels[-1].name = name[2]
         above[number] = key, levels.copy()

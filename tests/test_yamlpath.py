@@ -1,3 +1,7 @@
+import time
+
+import pytest
+
 from serviceatlas.scan.yamlpath import key_parents
 from serviceatlas.update.gitdiff import DiffResult, Hunk
 from serviceatlas.update.settings import changed_settings
@@ -61,6 +65,26 @@ def test_keys_above():
     assert found[17] == ("late", "livenessProbe", "periodSeconds")
     assert found[21] == ("readinessProbe", "periodSeconds")
     assert found[23] == ("timeout",)
+
+
+def test_unusual_keys_do_not_hide_behind_the_key_before():
+    keys = ["foo", "{{ .name }}", '"{{ $x }}"', "/users/{id}", "GET /a/*", "a@b", "http://x:80", "my app", "$ref"]
+    text = "all:\n" + "".join(f"  {key}:\n    timeout: 5\n" for key in keys)
+    found = key_parents(_numbered(text))
+    assert [found[n][1][-1] for n in range(3, 3 + 2 * len(keys), 2)] == [key.strip('"') for key in keys]
+
+
+def test_list_in_a_list():
+    text = "steps:\n- - name: a\n    timeout: 1\n  - name: b\n    timeout: 2\n- - name: c\n    timeout: 3\n"
+    found = key_parents(_numbered(text))
+    assert [found[n][1] for n in (3, 5, 7)] == [("steps", "a"), ("steps", "b"), ("steps", "c")]
+
+
+@pytest.mark.parametrize("line", ["- " * 50_000 + "x", "a" + " " * 100_000 + "b", "a:" * 50_000, "{{" * 50_000])
+def test_odd_long_line_is_read_in_linear_time(line):
+    start = time.perf_counter()
+    key_parents({1: line})
+    assert time.perf_counter() - start < 2
 
 
 def test_probe_and_container_are_named(tmp_path):
