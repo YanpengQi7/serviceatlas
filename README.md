@@ -42,7 +42,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: YanpengQi7/serviceatlas@main
+      # The commit to run. The newest one: git ls-remote https://github.com/YanpengQi7/serviceatlas main
+      - uses: YanpengQi7/serviceatlas@a53c4ccd747c1239e3e5ddb99a655017a538217a
 ```
 
 It keeps one comment per `path` up to date, and writes none when no configuration file
@@ -50,8 +51,8 @@ changes a setting. If a later push takes the change back, the comment says so. T
 also in the job summary, and so is the number of changed settings in other files. Pull
 requests from forks get a read-only token from GitHub, so for them there is only the summary.
 
-There is no release yet. To protect yourself from changes here, replace `main`
-with a commit hash. The inputs are described in [action.yml](action.yml). The output
+There is no release yet, so the example names a commit. With `@main` a later change here would
+run in your workflow, which can write to pull requests. The inputs are described in [action.yml](action.yml). The output
 `changed` is `true` if the report lists a setting, so by default a change in code alone
 gives `false`.
 
