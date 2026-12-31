@@ -70,6 +70,9 @@ _TYPE_ONLY = re.compile(r"^(number|string|boolean|any|unknown|undefined|null|Nod
 # The value of a command line flag (`--timeout=5 --other`) ends at the next space.
 _WORD = re.compile(
     r"""=?\s*("[^"]*"|'[^']*'|(?:\{\{.*?\}\}|\$\{[^}]*\}|[^\s"',\]])+)""")
+_FLAG = re.compile(r"--?[A-Za-z]")  # the next flag, so this one has no value; -1 is a value
+# A function that is being defined, not a call: `const fetchWithTimeout = async (`.
+_FUNCTION = re.compile(r"async\b|function\b")
 # A pair such as `- name: HTTP_TIMEOUT` with `value: "30"`, on one or two lines.
 _NAME_VALUE = re.compile(
     r"""(?:^|[\s{,-])["']?name["']?\s*[:=]\s*["']?([\w.-]+)["']?\s*,?\s*
@@ -77,6 +80,7 @@ _NAME_VALUE = re.compile(
 # Environment variables and constants: the name alone says which setting it is.
 _CONSTANT_NAME = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)+")
 MAX_CALL_LINES = 20
+MAX_LINE = 400  # a longer one is generated or minified
 # A concrete value: a number, a switch, or a named constant.
 _CONCRETE = re.compile(r"\d|\b([Tt]rue|[Ff]alse)\b|\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b")
 
@@ -214,10 +218,12 @@ def _whole_call(text: str, start: int, below: list[str]) -> tuple[str, int]:
     """``text`` with the lines below it that finish the call open at its end, and
     how many lines those are. Unchanged if the call does not end there."""
     first = _without_comment(text[start:])
-    if not below or not _open_call(first):
+    if not below or _FUNCTION.match(first) or not _open_call(first):
         return text, 0
     joined = text[:start] + first
     for count, extra in enumerate(below[:MAX_CALL_LINES], start=1):
+        if len(extra) > MAX_LINE:
+            break
         extra = _without_comment(extra)
         joined += extra if joined.endswith("(") or extra.startswith((")", ".")) else f" {extra}"
         if not _open_call(joined[start:]):
@@ -227,7 +233,7 @@ def _whole_call(text: str, start: int, below: list[str]) -> tuple[str, int]:
 
 def settings_in(text: str, line: int, language: str, below: list[str] | None = None) -> list[Setting]:
     """All settings on one line of source. ``below`` are the lines that follow it."""
-    if len(text) > 400 or is_comment(text, language):
+    if len(text) > MAX_LINE or is_comment(text, language):
         return []
     found: list[Setting] = []
     stripped = text.strip()
@@ -253,7 +259,7 @@ def settings_in(text: str, line: int, language: str, below: list[str] | None = N
         is_flag = language not in _CODE and text[:match.start()].endswith("-")
         if (is_flag and rest[:1] in "= ") or (language == "dockerfile" and assign):
             word = _WORD.match(rest)
-            if not word or word[1].startswith("-"):
+            if not word or _FLAG.match(word[1]):
                 continue
             start, value = match.end() + word.start(1), word[1]
         elif assign:

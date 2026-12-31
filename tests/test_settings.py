@@ -164,3 +164,27 @@ def test_variable_that_moved_inside_a_file_is_not_a_change():
 def test_client_setting_that_leaves_one_call_for_another_is_reported():
     hunks = [Hunk([(1, "get(a, timeout=5)")], [(1, "get(a)")]), Hunk([(9, "get(b)")], [(9, "get(b, timeout=5)")])]
     assert len(changed_settings(DiffResult(["a.py"], "", {"a.py": hunks}))) == 2
+
+
+@pytest.mark.parametrize(("path", "line"), [
+    ("d.yaml", "- --timeout=30"),
+    ("d.yaml", "command: worker --max-retries 30 --verbose"),
+    ("Dockerfile", "ENV WEB_TIMEOUT=30"),
+])
+def test_minus_one_is_a_value_and_not_another_flag(path, line):
+    [(action, _, before, after)] = _changes(path, [line], [line.replace("30", "-1")])
+    assert (action, before, after) == ("changed", "30", "-1")
+
+
+def test_flag_without_a_value():
+    assert _changes("d.yaml", added=["command: worker --retry --port=80"]) == []
+
+
+def test_default_in_a_function_that_is_defined_over_several_lines():
+    lines = ["const fetchWithTimeout = async (", "  url: string,", "  timeoutMs: number = 30_000", ") => {"]
+    assert _changes("a.ts", added=lines) == [("added", "timeoutMs", None, "30_000")]
+
+
+def test_minified_line_below_an_open_call_is_not_read():
+    [setting] = settings_in("get(timeout=Timeout(5,", 1, "python", ["x" * 1000, "connect=3))"])
+    assert (setting.value, setting.end) == ("Timeout(5,", 1)
