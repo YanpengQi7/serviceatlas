@@ -12,7 +12,7 @@ def _report(path, new, old="", root=None):
     if root:
         (root / path).write_text(new)
     lines = [list(enumerate(t.split("\n"), 1)) if t else [] for t in (old, new)]
-    changes = changed_settings(DiffResult([path], "", {path: [Hunk(*lines)]}, root))
+    changes = changed_settings(DiffResult([path], {path: [Hunk(*lines)]}, root))
     return ReliabilityImpactReport([path], changes).render()
 
 

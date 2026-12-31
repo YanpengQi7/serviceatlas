@@ -28,8 +28,7 @@ def _compare(name, text):
     assert (SAMPLES / name).read_text(encoding="utf-8") == text
 
 
-def test_samples(tmp_path, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+def test_samples(tmp_path):
     root = tmp_path / "service"
     shutil.copytree(EXAMPLES / "sample-service", root)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]

@@ -3,7 +3,7 @@
 Holds four tables:
 
 * ``files``   — one row per scanned file (path, language, size, preview, ...).
-* ``chunks``  — line-numbered slices of files, used as LLM evidence.
+* ``chunks``  — line-numbered slices of files, searched by ``ask``.
 * ``deps``    — dependency edges (imports + external systems like DB/cache/queue).
 * ``signals`` — located reliability signals (retry/timeout/health-check/...).
 

@@ -63,15 +63,13 @@ def generate(
     ),
 ) -> None:
     """Write docs about the service to docs/service-atlas/."""
-    from serviceatlas.llm.client import LLMError
-    from serviceatlas.llm.prompts import PAGE_SPEC_BY_NAME
     from serviceatlas.update.gitdiff import GitDiffReader, GitError
     from serviceatlas.update.planner import UpdatePlanner
-    from serviceatlas.wiki.compiler import DocExistsError, WikiCompiler
+    from serviceatlas.wiki.compiler import PAGES, DocExistsError, WikiCompiler
 
-    unknown = sorted(set(only or []) - set(PAGE_SPEC_BY_NAME))
+    unknown = sorted(set(only or []) - set(PAGES))
     if unknown:
-        _err(f"Unknown doc: {', '.join(unknown)}. Choose from: {', '.join(PAGE_SPEC_BY_NAME)}")
+        _err(f"Unknown doc: {', '.join(unknown)}. Choose from: {', '.join(PAGES)}")
         raise typer.Exit(code=1)
 
     config = _root(path)
@@ -85,23 +83,15 @@ def generate(
                 return
         with MetadataStore(config.db_path) as store:
             _rescan(store, config)
-            compiler = WikiCompiler(config, store, dry_run=dry_run)
-            results = compiler.build(only=only)
-    except (GitError, LLMError, DocExistsError) as exc:
+            results = WikiCompiler(config, store, dry_run=dry_run).build(only=only)
+    except (GitError, DocExistsError) as exc:
         _err(str(exc))
         raise typer.Exit(code=1) from exc
 
     if dry_run:
         return
     for r in results:
-        note = ""
-        if compiler.client is not None:
-            note = f" ({r.valid_citations} citations"
-            note += f", {r.invalid_citations} invalid ones removed)" if r.invalid_citations else ")"
-        _ok(f"Wrote {r.path}{note}")
-    skipped = [n for n in only or PAGE_SPEC_BY_NAME if n not in {r.name for r in results}]
-    if skipped:
-        typer.echo(f"Skipped, needs a model (set OPENAI_API_KEY): {', '.join(skipped)}")
+        _ok(f"Wrote {r.path}")
 
 
 @app.command()
@@ -109,26 +99,20 @@ def ask(
     question: str = typer.Argument(..., help="Your question about the service."),
     path: str = typer.Option(".", "--path", help="Directory of the service."),
 ) -> None:
-    """Answer a question. Without a model: list the places that match it."""
-    from serviceatlas.ask.answerer import QuestionAnswerer
-    from serviceatlas.llm.client import LLMError
+    """List the places in the code that match the words of a question."""
+    from serviceatlas.ask import matching_places
 
     config = _root(path)
-    try:
-        with MetadataStore(config.db_path) as store:
-            _rescan(store, config)
-            answer = QuestionAnswerer(config, store).answer(question)
-    except LLMError as exc:
-        _err(str(exc))
-        raise typer.Exit(code=1) from exc
-    typer.echo(answer.render())
+    with MetadataStore(config.db_path) as store:
+        _rescan(store, config)
+        places = matching_places(store, question)
+    typer.echo("\n".join(f"- `{p}`" for p in places) or "No match.")
 
 
 @app.command()
 def impact(
     since: str = typer.Option("HEAD~1", "--since", help="Git ref to compare with, e.g. main."),
     path: str = typer.Option(".", "--path", help="Directory of the service."),
-    no_model: bool = typer.Option(False, "--no-model", help="Never call a model."),
     include_code: bool = typer.Option(
         False, "--include-code",
         help="Also list settings outside configuration files, such as in program code."),
@@ -138,13 +122,8 @@ def impact(
     The exit code is 0 with and without changes, and 1 if the comparison failed.
     The report is saved only if it lists a setting.
     """
-    from serviceatlas.llm.client import LLMError
     from serviceatlas.update.gitdiff import GitDiffReader, GitError
-    from serviceatlas.update.impact import (
-        ImpactAnalyzer,
-        ReliabilityImpactReport,
-        reported_settings,
-    )
+    from serviceatlas.update.impact import ReliabilityImpactReport, analyze, reported_settings
 
     config = _root(path)
     config.impact_path.unlink(missing_ok=True)  # never leave an old report behind
@@ -162,9 +141,8 @@ def impact(
             return
         with MetadataStore(config.db_path) as store:
             _rescan(store, config)
-            report = ImpactAnalyzer(config, store, use_model=not no_model,
-                                    include_code=include_code).analyze(diff)
-    except (GitError, LLMError) as exc:
+            report = analyze(diff, store, include_code)
+    except GitError as exc:
         _err(str(exc))
         raise typer.Exit(code=1) from exc
 

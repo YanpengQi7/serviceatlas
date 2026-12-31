@@ -6,11 +6,7 @@ venv="$RUNNER_TEMP/serviceatlas-venv"
 # -I: without it Python would import modules from the checkout, where a file such
 # as logging.py replaces the one from the standard library.
 "$PYTHON" -I -m venv "$venv"
-package="$GITHUB_ACTION_PATH"
-if [ -n "${OPENAI_API_KEY:-}" ]; then
-  package="$package[llm]"
-fi
-"$venv/bin/pip" install --quiet --disable-pip-version-check "$package"
+"$venv/bin/pip" install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
 
 if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
   git fetch --quiet --unshallow origin

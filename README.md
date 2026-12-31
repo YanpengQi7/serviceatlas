@@ -58,6 +58,8 @@ gives `false`.
 
 Changed on `main` after 0.2.0: only configuration files are reported by default. Before,
 program code was too. `include-code: true` brings that back.
+The optional review by a language model is gone, and with it the inputs `openai-api-key` and
+`model`, the `llm` extra and `--no-model`.
 
 ## Use it on your machine
 
@@ -188,26 +190,6 @@ in these pages is kept.
 
 `serviceatlas ask "question"` lists the places in the code that match the words
 of a question.
-
-### With a model (optional, not evaluated)
-
-If you set `OPENAI_API_KEY`, a model adds a review to the report, `generate` also
-writes a service overview and a runbook, and `ask` writes an answer. The code for
-this is tested only against a local stand-in for the API. I have not measured how
-good the text is.
-
-- **Excerpts of your code are sent to the API.** They are not checked for secrets, and the
-  review, which is part of the comment, could repeat one.
-- Line references that do not exist are removed. Nothing checks that an existing
-  line supports the sentence next to it.
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `OPENAI_API_KEY` | none | Turns the model on. Install with the `llm` extra. |
-| `OPENAI_BASE_URL` | OpenAI | Another API with the same format |
-| `SERVICEATLAS_MODEL` | `gpt-4.1-mini` | Model name |
-| `SERVICEATLAS_TEMPERATURE` | `0.1` | Sampling temperature |
-| `SERVICEATLAS_LLM` | none | `off` ignores the key |
 
 ## Related
 

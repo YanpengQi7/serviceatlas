@@ -5,11 +5,6 @@ from serviceatlas.store import MetadataStore
 from serviceatlas.wiki.compiler import DocExistsError, WikiCompiler
 
 
-class FakeClient:
-    def complete(self, system, user):
-        return "## Summary\nGenerated body [S1] and [S999]."
-
-
 @pytest.fixture
 def store(config):
     with MetadataStore(config.db_path) as store:
@@ -17,21 +12,10 @@ def store(config):
         yield store
 
 
-def test_with_a_model_all_pages_are_written(config, store):
-    results = WikiCompiler(config, store, client=FakeClient()).build()
-    assert len(results) == 4
-    for result in results:
-        text = result.path.read_text()
-        assert "Generated body [S1]" in text
-        assert "S999" not in text
-        assert result.invalid_citations == 1
-
-
-def test_without_a_model_only_computed_pages_are_written(config, store):
+def test_pages_are_written(config, store):
     results = WikiCompiler(config, store).build()
     assert [r.name for r in results] == ["dependencies", "observability"]
     assert "Redis" in results[0].path.read_text()
-    assert not (config.docs_dir / "runbook.md").exists()
 
 
 def test_dry_run_writes_nothing(config, store):

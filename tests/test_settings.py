@@ -6,7 +6,7 @@ from serviceatlas.update.settings import changed_settings, settings_in
 
 def _changes(path, removed=(), added=(), before=""):
     hunk = Hunk(list(enumerate(removed, 1)), list(enumerate(added, 1)), before)
-    diff = DiffResult([path], "", {path: [hunk]})
+    diff = DiffResult([path], {path: [hunk]})
     return [
         (c.action, c.name, c.before and c.before.value, c.after and c.after.value)
         for c in changed_settings(diff)
@@ -98,7 +98,7 @@ def test_same_value_on_a_reformatted_line_is_not_a_change():
 
 
 def test_moved_line_is_not_a_change():
-    diff = DiffResult(["a.py", "b.py"], "", {
+    diff = DiffResult(["a.py", "b.py"], {
         "a.py": [Hunk([(1, "TIMEOUT = 5")], [])],
         "b.py": [Hunk([], [(9, "TIMEOUT = 5")])],
     })
@@ -186,14 +186,14 @@ def test_layout_and_quotes_are_not_a_change():
 def test_variable_that_moved_inside_a_file_is_not_a_change():
     old, new = 'a = os.getenv("KUBECONFIG")', 'if x := os.getenv("KUBECONFIG"):'
     hunks = [Hunk([(1, old)], []), Hunk([], [(9, new)])]
-    assert changed_settings(DiffResult(["a.py"], "", {"a.py": hunks})) == []
+    assert changed_settings(DiffResult(["a.py"], {"a.py": hunks})) == []
     split = {"a.py": hunks[:1], "b.py": hunks[1:]}
-    assert len(changed_settings(DiffResult(["a.py", "b.py"], "", split))) == 2
+    assert len(changed_settings(DiffResult(["a.py", "b.py"], split))) == 2
 
 
 def test_client_setting_that_leaves_one_call_for_another_is_reported():
     hunks = [Hunk([(1, "get(a, timeout=5)")], [(1, "get(a)")]), Hunk([(9, "get(b)")], [(9, "get(b, timeout=5)")])]
-    assert len(changed_settings(DiffResult(["a.py"], "", {"a.py": hunks}))) == 2
+    assert len(changed_settings(DiffResult(["a.py"], {"a.py": hunks}))) == 2
 
 
 @pytest.mark.parametrize(("path", "line"), [

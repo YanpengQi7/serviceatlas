@@ -71,7 +71,7 @@ def _rows(path, old, new, root=None):
     if root:
         (root / path).write_text(new)
     return [(c.action, c.shown_name, c.before and c.before.value, c.after and c.after.value, c.in_config)
-            for c in changed_settings(DiffResult([path], "", {path: [hunk]}, root))]
+            for c in changed_settings(DiffResult([path], {path: [hunk]}, root))]
 
 
 @pytest.mark.parametrize(("path", "line", "name", "value"), [

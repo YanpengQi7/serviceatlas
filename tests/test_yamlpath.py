@@ -50,7 +50,7 @@ def _diff(tmp_path, files):
         while tail < min(len(a), len(b)) - same and a[-1 - tail] == b[-1 - tail]:
             tail += 1
         hunks[name] = [Hunk(list(enumerate(a, 1))[same:len(a) - tail], list(enumerate(b, 1))[same:len(b) - tail])]
-    return DiffResult(list(files), "", hunks, tmp_path)
+    return DiffResult(list(files), hunks, tmp_path)
 
 
 def _rows(diff):
@@ -120,7 +120,7 @@ def test_renamed_parent_is_not_a_change(tmp_path):
 def test_old_lines_are_rebuilt_from_the_hunks(tmp_path):
     (tmp_path / "a.yaml").write_text("a\nB\nB2\nc\nd\nf")
     hunks = [Hunk([(2, "b")], [(2, "B"), (3, "B2")]), Hunk([(5, "e")], [])]
-    old, new = DiffResult(["a.yaml"], "", {"a.yaml": hunks}, tmp_path).both_sides("a.yaml")
+    old, new = DiffResult(["a.yaml"], {"a.yaml": hunks}, tmp_path).both_sides("a.yaml")
     assert [old[n] for n in sorted(old)] == ["a", "b", "c", "d", "e", "f"]
     assert sorted(old) == [1, 2, 3, 4, 5, 6]
     assert new[3] == "B2"

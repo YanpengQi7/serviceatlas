@@ -1,4 +1,4 @@
-"""Split file content into line-numbered chunks for use as LLM evidence."""
+"""Split file content into line-numbered chunks, which ``ask`` searches."""
 
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ DEFAULT_OVERLAP = 10
 class Chunker:
     """Slice file content into overlapping, line-numbered chunks.
 
-    Line numbers are 1-based and inclusive, matching the citation format
-    ``path:Lstart-Lend``.
+    Line numbers are 1-based and inclusive, as in ``path:Lstart-Lend``.
     """
 
     def __init__(self, chunk_lines: int = DEFAULT_CHUNK_LINES, overlap: int = DEFAULT_OVERLAP):

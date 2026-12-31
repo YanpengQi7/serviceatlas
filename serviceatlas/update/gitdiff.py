@@ -26,7 +26,6 @@ class Hunk:
 @dataclass
 class DiffResult:
     changed_files: list[str]  # paths relative to the analysed root
-    summary: str              # `git diff --stat` text, used as model context
     hunks: dict[str, list[Hunk]] = field(default_factory=dict)
     root: Path | None = None  # where the new files are, if they can be read
 
@@ -110,7 +109,6 @@ class GitDiffReader:
         )
         return DiffResult(
             changed_files=[n for n in names.split("\0") if n],
-            summary=self._run([*common, "--stat", base]).strip(),
             hunks=parse_patch(patch),
             root=self.root,
         )

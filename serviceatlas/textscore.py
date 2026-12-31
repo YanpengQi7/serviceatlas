@@ -1,7 +1,7 @@
-"""Tiny keyword-overlap scoring shared by the compiler and the ask retriever.
+"""Tiny keyword-overlap scoring for ``ask``.
 
 Deterministic and dependency-free: tokenise, count overlap with a query/keyword
-set, with a small boost for path matches. Good enough for MVP ranking.
+set, with a small boost for path matches.
 """
 
 from __future__ import annotations

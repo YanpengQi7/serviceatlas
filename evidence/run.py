@@ -52,7 +52,7 @@ def main() -> None:
         rows, found = [], 0
         for pr in prs:
             hunks = parse_patch(diff_of(pr["repo"], pr["number"]))
-            changes = changed_settings(DiffResult(list(hunks), "", hunks))
+            changes = changed_settings(DiffResult(list(hunks), hunks))
             pr["reported"] = bool(changes)
             pr["default"] = any(c.in_config for c in changes)
             found += len(changes)

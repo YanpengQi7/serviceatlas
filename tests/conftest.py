@@ -33,11 +33,4 @@ def tmp_repo(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def config(tmp_repo: Path) -> Config:
-    return Config(
-        root=tmp_repo,
-        model="none",
-        api_key=None,
-        base_url=None,
-        llm_off=True,
-        temperature=0.1,
-    )
+    return Config(root=tmp_repo)

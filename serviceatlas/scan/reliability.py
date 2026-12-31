@@ -1,9 +1,9 @@
 """Find lines that carry reliability or observability code, with line numbers.
 
-Used for the generated docs: the coverage table and the evidence handed to the
-model. It is pattern matching on single lines, so it can miss things and it can
-be wrong; every result carries the line so a reader can check. The pull request
-report does not use this, see :mod:`serviceatlas.update.settings`.
+Used for the coverage table in the generated docs. It is pattern matching on
+single lines, so it can miss things and it can be wrong; every result carries the
+line so a reader can check. The pull request report does not use this, see
+:mod:`serviceatlas.update.settings`.
 """
 
 from __future__ import annotations

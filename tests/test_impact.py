@@ -26,8 +26,7 @@ def _git(root, *args):
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+def repo(tmp_path):
     service = tmp_path / "svc" / "app"
     service.mkdir(parents=True)
     (service / "pay.py").write_text(PAY)

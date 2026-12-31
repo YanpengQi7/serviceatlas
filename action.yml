@@ -20,12 +20,6 @@ inputs:
   github-token:
     description: "Token for the comment. Needs pull-requests: write."
     default: ${{ github.token }}
-  openai-api-key:
-    description: "Optional. Adds a review written by a model. Sends code excerpts to the API."
-    default: ""
-  model:
-    description: "Model name, if a key is set."
-    default: "gpt-4.1-mini"
   python-version:
     description: "Python version to run ServiceAtlas with. It does not change the Python of your job."
     default: "3.13"
@@ -55,8 +49,6 @@ runs:
         INPUT_BASE_REF: ${{ inputs.base-ref }}
         INPUT_INCLUDE_CODE: ${{ inputs.include-code }}
         BASE_BRANCH: ${{ github.base_ref }}
-        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
-        SERVICEATLAS_MODEL: ${{ inputs.model }}
       run: bash "$GITHUB_ACTION_PATH/scripts/action-run.sh"
 
     - if: inputs.comment == 'true' && github.event.pull_request.number

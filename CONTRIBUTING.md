@@ -9,7 +9,7 @@ ruff check .
 pytest
 ```
 
-The tests need no API key and no network.
+The tests need no network.
 
 ## Where things are
 

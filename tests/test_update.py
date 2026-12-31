@@ -38,16 +38,8 @@ def test_gitdiff_errors_without_git(tmp_path):
 
 
 def test_planner_maps_pages(git_repo):
+    (git_repo / "log.py").write_text("import logging\nlog = logging.getLogger()\nlog.info('x')\n")
     planner = UpdatePlanner(git_repo)
-    pages = planner.affected_pages(["main.py", "Dockerfile"])
-    # Dockerfile -> dependencies/runbook; main.py (entrypoint + redis) -> overview/deps
-    assert "dependencies" in pages
-    assert "service-overview" in pages
-    assert "runbook" in pages
-
-
-def test_planner_config_only():
-    planner = UpdatePlanner(".")
-    pages = planner.affected_pages(["k8s/values.yaml"])
-    assert "dependencies" in pages
-    assert "runbook" in pages
+    assert planner.affected_pages(["main.py", "Dockerfile", "k8s/values.yaml"]) == {"dependencies"}
+    assert planner.affected_pages(["log.py"]) == {"dependencies", "observability"}
+    assert planner.affected_pages(["README.md"]) == set()

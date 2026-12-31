@@ -1,1 +1,1 @@
-"""Wiki compilation: source packing, citation validation, page generation."""
+"""The pages that ``generate`` writes."""
