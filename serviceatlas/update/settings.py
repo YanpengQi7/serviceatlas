@@ -15,11 +15,14 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from functools import cache, partial
 
 from serviceatlas.scan.extract import detect_language
 from serviceatlas.scan.paths import is_service_file
 from serviceatlas.scan.reliability import is_comment
+from serviceatlas.scan.yamlpath import key_parents
 from serviceatlas.update.gitdiff import DiffResult, Hunk
 
 TIMEOUT = "Timeout"
@@ -79,8 +82,10 @@ _NAME_VALUE = re.compile(
         ["']?value["']?\s*[:=]\s*""", re.X | re.I)
 # Environment variables and constants: the name alone says which setting it is.
 _CONSTANT_NAME = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)+")
+_PROBE = re.compile(r"liveness|readiness|startup", re.I)
 MAX_CALL_LINES = 20
 MAX_LINE = 400  # a longer one is generated or minified
+MAX_PARENTS = 2
 # A concrete value: a number, a switch, or a named constant.
 _CONCRETE = re.compile(r"\d|\b([Tt]rue|[Ff]alse)\b|\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b")
 
@@ -88,6 +93,8 @@ _LANGUAGES = {"python", "typescript", "javascript", "java", "go", "yaml", "json"
               "terraform", "dockerfile"}
 _CODE = {"python", "typescript", "javascript", "java", "go"}
 _CONFIG = {"yaml", "json", "terraform"}
+# For the old and the new file: the key on each line and the keys above it.
+Sides = Callable[[], list[Mapping[int, tuple[str, tuple[str, ...]]]]]
 
 
 @dataclass(frozen=True)
@@ -98,6 +105,13 @@ class Setting:
     line: int
     text: str
     end: int = 0  # last line of the value, if that is not ``line``
+    parents: tuple[str, ...] = ()  # YAML only: the keys above, outermost first
+
+    @property
+    def probe(self) -> str:
+        """``liveness``, ``readiness`` or ``startup``, if it belongs to a probe."""
+        match = _PROBE.search(self.parents[-1]) if self.parents else None
+        return match[0].lower() if match else ""
 
 
 @dataclass(frozen=True)
@@ -113,6 +127,11 @@ class SettingChange:
         if self.before is None:
             return "added"
         return "removed" if self.after is None else "changed"
+
+    @property
+    def shown_name(self) -> str:
+        """The name, in YAML with up to two keys above it: ``web.livenessProbe.periodSeconds``."""
+        return ".".join([*(self.after or self.before).parents[-MAX_PARENTS:], self.name])
 
     @property
     def where(self) -> str:
@@ -317,16 +336,17 @@ def _key(setting: Setting) -> tuple[str, str]:
     return setting.name, value
 
 
-def _drop_equal(before: list[Setting], after: list[Setting]) -> tuple[list[Setting], list[Setting]]:
-    """Remove settings that appear on both sides with the same name and value."""
-    common = Counter(map(_key, before)) & Counter(map(_key, after))
+def _drop_equal(before: list[Setting], after: list[Setting],
+                same: Callable[[Setting], tuple]) -> tuple[list[Setting], list[Setting]]:
+    """Remove settings that are on both sides, compared by what ``same`` returns."""
+    common = Counter(map(same, before)) & Counter(map(same, after))
 
     def rest(items: list[Setting]) -> list[Setting]:
         left = Counter(common)
         out = []
         for s in items:
-            if left[_key(s)] > 0:
-                left[_key(s)] -= 1
+            if left[same(s)] > 0:
+                left[same(s)] -= 1
             else:
                 out.append(s)
         return out
@@ -334,15 +354,45 @@ def _drop_equal(before: list[Setting], after: list[Setting]) -> tuple[list[Setti
     return rest(before), rest(after)
 
 
-def _compare(path: str, hunk: Hunk, language: str) -> list[SettingChange]:
-    before, after = _drop_equal(
-        _collect(hunk.removed, language, hunk.before), _collect(hunk.added, language, hunk.before))
-    changes: list[SettingChange] = []
-    for old in before:
-        new = next((s for s in after if s.name == old.name and s.kind == old.kind), None)
+def _pair(before: list[Setting], after: list[Setting],
+          same: Callable[[Setting], tuple]) -> list[tuple[Setting, Setting]]:
+    """Take the settings that match out of both lists."""
+    pairs = []
+    for old in list(before):
+        wanted = same(old)
+        new = next((s for s in after if same(s) == wanted), None)
         if new is not None:
+            before.remove(old)
             after.remove(new)
-        changes.append(SettingChange(old.kind, old.name, path, old, new))
+            pairs.append((old, new))
+    return pairs
+
+
+def _keys_above(diff: DiffResult, path: str) -> list[Mapping[int, tuple[str, tuple[str, ...]]]]:
+    return [key_parents(lines) for lines in diff.both_sides(path)]
+
+
+def _compare(path: str, hunk: Hunk, language: str, sides: Sides | None) -> list[SettingChange]:
+    def collect(lines: list[tuple[int, str]], side: int) -> list[Setting]:
+        found = _collect(lines, language, hunk.before)
+        if not found or sides is None:
+            return found
+        keys = sides()[side]
+        out = []
+        for s in found:
+            key, above = keys.get(s.line, ("", ()))
+            out.append(replace(s, parents=above) if key == s.name else s)
+        return out
+
+    # First with the keys above, then without them: a renamed parent is no change.
+    # But the liveness probe never stands in for the readiness probe.
+    before, after = _drop_equal(collect(hunk.removed, 0), collect(hunk.added, 1),
+                                lambda s: (s.parents, *_key(s)))
+    pairs = _pair(before, after, lambda s: (s.kind, s.name, s.parents))
+    before, after = _drop_equal(before, after, lambda s: (s.probe, *_key(s)))
+    pairs += _pair(before, after, lambda s: (s.kind, s.name, s.probe))
+    changes = [SettingChange(old.kind, old.name, path, old, new) for old, new in pairs]
+    changes += [SettingChange(s.kind, s.name, path, s, None) for s in before]
     changes += [SettingChange(s.kind, s.name, path, None, s) for s in after]
     return [c for c in changes if not _repeats_env_default(c, changes)]
 
@@ -366,8 +416,8 @@ def _is_worth_reporting(change: SettingChange) -> bool:
     return any(_CONCRETE.search(s.value) for s in (change.before, change.after) if s)
 
 
-def _squash(text: str) -> str:
-    return re.sub(r"\s+", " ", text)
+def _line(setting: Setting) -> tuple[str, str]:
+    return setting.probe, re.sub(r"\s+", " ", setting.text)
 
 
 def _moved_in_file(changes: list[SettingChange]) -> set[tuple[str, str, str]]:
@@ -387,20 +437,23 @@ def changed_settings(diff: DiffResult) -> list[SettingChange]:
         language = detect_language(path.rsplit("/", 1)[-1])
         if language not in _LANGUAGES or not is_service_file(path):
             continue
-        for hunk in diff.hunks.get(path, []):
-            changes += _compare(path, hunk, language)
+        hunks = diff.hunks.get(path, [])
+        # The whole file is only needed for a hunk with a setting.
+        sides = cache(partial(_keys_above, diff, path)) if language == "yaml" else None
+        for hunk in hunks:
+            changes += _compare(path, hunk, language, sides)
 
     # The same line removed in one place and added in another was moved, or many
     # copies were merged into one.
-    gone = {_squash(c.before.text) for c in changes if c.action == "removed"}
-    new = {_squash(c.after.text) for c in changes if c.action == "added"}
+    gone = {_line(c.before) for c in changes if c.action == "removed"}
+    new = {_line(c.after) for c in changes if c.action == "added"}
     moved = gone & new
     in_file = _moved_in_file(changes)
     kept = [
         c for c in changes
         if _is_worth_reporting(c)
         and (c.action == "changed" or (
-            _squash((c.before or c.after).text) not in moved
+            _line(c.before or c.after) not in moved
             and (c.path, *_key(c.before or c.after)) not in in_file
         ))
     ]

@@ -28,9 +28,38 @@ class DiffResult:
     changed_files: list[str]  # paths relative to the analysed root
     summary: str              # `git diff --stat` text, used as model context
     hunks: dict[str, list[Hunk]] = field(default_factory=dict)
+    root: Path | None = None  # where the new files are, if they can be read
 
     def added_lines(self, path: str) -> set[int]:
         return {n for hunk in self.hunks.get(path, []) for n, _ in hunk.added}
+
+    def new_text(self, path: str) -> str:
+        """The new content of a file, or nothing if it is gone."""
+        file = self.root / path if self.root else None
+        try:
+            if file is None or file.is_symlink():
+                return ""
+            return file.read_bytes().decode("utf-8", "replace")
+        except OSError:
+            return ""
+
+    def both_sides(self, path: str) -> tuple[dict[int, str], dict[int, str]]:
+        """The old and the new lines of a file by number. The old ones are made
+        from the new ones and the hunks."""
+        text = self.new_text(path)
+        added = self.added_lines(path)
+        if added and not text:
+            return {}, {}
+        new = dict(enumerate((t.rstrip("\r") for t in text.split("\n")), 1)) if text else {}
+        old = {n: t for hunk in self.hunks.get(path, []) for n, t in hunk.removed}
+        number = 1
+        for n, unchanged in new.items():
+            if n in added:
+                continue
+            while number in old:
+                number += 1
+            old[number] = unchanged
+        return old, new
 
 
 class GitDiffReader:
@@ -83,6 +112,7 @@ class GitDiffReader:
             changed_files=[n for n in names.split("\0") if n],
             summary=self._run([*common, "--stat", base]).strip(),
             hunks=parse_patch(patch),
+            root=self.root,
         )
 
 

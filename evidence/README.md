@@ -50,6 +50,9 @@ That needs a guess of the base commit, so about ten of these diffs are not the o
 GitHub shows. On the same diffs, old and new rules report the same pull requests,
 with a few more rows in four of them.
 
+The keys above a YAML name (`web.livenessProbe.periodSeconds`) are read from the
+whole file. `run.py` has only the diffs, so `results.md` shows the bare name.
+
 ## The five misses in `about-settings`
 
 | Pull request | Why |

@@ -78,7 +78,7 @@ class ReliabilityImpactReport:
         for c in self.changes[:MAX_ROWS]:
             before, after = _values(c)
             rows.append(
-                f"| {c.action} | {c.kind}: {code(c.name)} | {before} | {after} "
+                f"| {c.action} | {c.kind}: {code(c.shown_name, 100)} | {before} | {after} "
                 f"| {code(c.where, 160)}{' (old file)' if c.after is None else ''} |"
             )
         if len(self.changes) > MAX_ROWS:

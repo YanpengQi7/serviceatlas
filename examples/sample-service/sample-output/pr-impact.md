@@ -2,10 +2,10 @@
 
 | | Setting | Before | After | Where |
 |---|---|---|---|---|
-| removed | Timeout: `timeoutSeconds` | `2` | — | `deploy/k8s.yaml:41` (old file) |
+| removed | Timeout: `api.livenessProbe.timeoutSeconds` | `2` | — | `deploy/k8s.yaml:41` (old file) |
 | changed | Environment variable: `NOTIFY_TIMEOUT` | `"2.0"` | `"0.5"` | `app/notify.py:10` |
 | changed | Environment variable: `NOTIFY_MAX_RETRIES` | `"3"` | `"8"` | `app/notify.py:11` |
-| changed | Capacity: `pool_size` | `5` | `50` | `config/settings.yaml:14` |
+| changed | Capacity: `database.pool_size` | `5` | `50` | `config/settings.yaml:14` |
 
 ## Files that import the changed files
 

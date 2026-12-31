@@ -13,7 +13,8 @@ The report on it starts like this:
 
 | | Setting | Before | After | Where |
 |---|---|---|---|---|
-| changed | Capacity: `max_idle_connections` | `150` | `116` | `operations/helm/charts/mimir-distributed/values.yaml:161` |
+| changed | Capacity: `chunks_cache.memcached.max_idle_connections` | `150` | `116` | `operations/helm/charts/mimir-distributed/values.yaml:161` |
+| changed | Capacity: `index_cache.memcached.max_idle_connections` | `150` | `116` | `operations/helm/charts/mimir-distributed/values.yaml:170` |
 
 It says nothing about most pull requests, because most do not change such a
 setting: 1 report in 100 recent pull requests ([numbers below](#how-well-it-works)).
@@ -76,6 +77,10 @@ stays out of `git status`.
 
 A setting is a name with a value: a number, a switch or a named constant.
 `timeout=timeout` is not reported, and neither is a setting that only moved.
+In YAML up to two keys above the name are shown, and a list item goes by its
+`name:`, so you can see which probe of which container it is:
+`web.livenessProbe.periodSeconds`.
+
 It reads Python, JavaScript, TypeScript, Java, Go, YAML, JSON, TOML, Terraform
 and Dockerfiles. Tests, docs, examples, lock files and CI config are left out.
 
