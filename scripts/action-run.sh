@@ -26,7 +26,11 @@ if [ -z "$base" ] && [ -n "$BASE_BRANCH" ]; then
 fi
 base="${base:-HEAD~1}"
 
-"$venv/bin/serviceatlas" impact --since "$base" --path "$INPUT_PATH" | tee -a "$GITHUB_STEP_SUMMARY"
+options=()
+if [ "${INPUT_INCLUDE_CODE:-}" = "true" ]; then
+  options+=(--include-code)
+fi
+"$venv/bin/serviceatlas" impact --since "$base" --path "$INPUT_PATH" ${options[@]+"${options[@]}"} | tee -a "$GITHUB_STEP_SUMMARY"
 
 report="$INPUT_PATH/.serviceatlas/pr-impact.md"
 if [ -f "$report" ]; then

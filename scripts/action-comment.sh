@@ -25,7 +25,7 @@ existing="${ids%%$'\n'*}"
 if [ -n "${REPORT:-}" ]; then
   { printf '%s\n%s' "$MARKER" "$about"; head -c 60000 "$REPORT"; } > "$body"
 elif [ -n "$existing" ]; then
-  { printf '%s\n%s' "$MARKER" "$about"; echo "The last push no longer changes a reliability setting."; } > "$body"
+  { printf '%s\n%s' "$MARKER" "$about"; echo "After the last push there is no changed reliability setting left to report. Details are in the job summary."; } > "$body"
 else
   exit 0
 fi

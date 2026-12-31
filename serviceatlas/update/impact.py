@@ -1,7 +1,8 @@
 """Pull request report: which reliability settings does this change set touch?
 
 1. Compare both sides of the diff by setting name and value
-   (:mod:`serviceatlas.update.settings`).
+   (:mod:`serviceatlas.update.settings`). Only configuration files are reported
+   (:mod:`serviceatlas.scan.configfiles`), unless ``include_code`` is set.
 2. List the files that import the files with a changed setting.
 3. Only if a model is configured: ask it for a review of those changes.
 
@@ -62,18 +63,29 @@ def _values(change: SettingChange) -> tuple[str, str]:
     return show(before), show(after)
 
 
+def reported_settings(diff: DiffResult, include_code: bool = False) -> tuple[list[SettingChange], int]:
+    """The changes to report, and how many were left out because they are not in
+    a configuration file."""
+    changes = changed_settings(diff)
+    shown = [c for c in changes if include_code or c.in_config]
+    return shown, len(changes) - len(shown)
+
+
 @dataclass
 class ReliabilityImpactReport:
     changed_files: list[str]
     changes: list[SettingChange] = field(default_factory=list)
     importers: dict[str, list[str]] = field(default_factory=dict)
+    left_out: int = 0     # changed settings that are not in a configuration file
+    include_code: bool = False
     prose: str = ""       # written by the model; empty without one
     references: str = ""
 
     def _table(self) -> str:
         if not self.changes:
+            where = "" if self.include_code else " in configuration files"
             return ("No changed timeout, retry, circuit breaker, health check, capacity, queue "
-                    "consumer or environment variable setting found.")
+                    f"consumer or environment variable setting found{where}.")
         rows = ["| | Setting | Before | After | Where |", "|---|---|---|---|---|"]
         for c in self.changes[:MAX_ROWS]:
             before, after = _values(c)
@@ -95,6 +107,11 @@ class ReliabilityImpactReport:
 
     def render(self) -> str:
         parts = ["# Reliability settings changed", self._table()]
+        if self.left_out:
+            what = "1 changed setting" if self.left_out == 1 else f"{self.left_out} changed settings"
+            parts.append(f"Not shown: {what} outside configuration files, such as in program code. To see "
+                         f"{'it' if self.left_out == 1 else 'them'}, use `--include-code`, or "
+                         "`include-code: true` in the GitHub Action.")
         if self.importers:
             parts.append(f"## Files that import the changed files\n\n{self._importers()}")
         if self.prose:
@@ -112,20 +129,21 @@ class ReliabilityImpactReport:
 
 class ImpactAnalyzer:
     def __init__(self, config: Config, store: MetadataStore, client: LLMClient | None = None,
-                 use_model: bool = True):
+                 use_model: bool = True, include_code: bool = False):
         self.config = config
         self.store = store
+        self.include_code = include_code
         self.client = client or (get_client(config) if use_model else None)
 
     def analyze(self, diff: DiffResult) -> ReliabilityImpactReport:
-        changes = changed_settings(diff)
+        changes, left_out = reported_settings(diff, self.include_code)
         graph = build_graph(self.store, extra_paths=set(diff.changed_files))
         importers = {}
         for path in {c.path for c in changes}:
             users = sorted(u for u in graph.dependents_of(path) if not is_test(u))
             if users:
                 importers[path] = users
-        report = ReliabilityImpactReport(diff.changed_files, changes, importers)
+        report = ReliabilityImpactReport(diff.changed_files, changes, importers, left_out, self.include_code)
         if self.client is not None and changes:
             report.prose, report.references = self._review(diff, report)
         return report

@@ -1,7 +1,8 @@
 # ServiceAtlas
 
 Lists the timeouts, retries, pool sizes, health checks and other reliability
-settings that a pull request changes, with the old and the new value.
+settings that a pull request changes in configuration files, with the old and the new
+value.
 
 [![CI](https://github.com/YanpengQi7/serviceatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/YanpengQi7/serviceatlas/actions/workflows/ci.yml)
 
@@ -17,7 +18,7 @@ The report on it starts like this:
 | changed | Capacity: `index_cache.memcached.max_idle_connections` | `150` | `116` | `operations/helm/charts/mimir-distributed/values.yaml:170` |
 
 It says nothing about most pull requests, because most do not change such a
-setting: 1 report in 100 recent pull requests ([numbers below](#how-well-it-works)).
+setting: 88 of 6,460 commits in 17 projects get a report ([numbers below](#how-well-it-works)).
 
 It reads the diff with patterns. No model, no account and no API key are needed,
 and nothing leaves your machine.
@@ -44,12 +45,18 @@ jobs:
       - uses: YanpengQi7/serviceatlas@main
 ```
 
-It keeps one comment per `path` up to date, and writes none when there is nothing to
-report. The report is also in the job summary. Pull requests from forks get a
-read-only token from GitHub, so for them there is only the summary.
+It keeps one comment per `path` up to date, and writes none when no configuration file
+changes a setting. If a later push takes the change back, the comment says so. The report is
+also in the job summary, and so is the number of changed settings in other files. Pull
+requests from forks get a read-only token from GitHub, so for them there is only the summary.
 
 There is no release yet. To protect yourself from changes here, replace `main`
-with a commit hash. The inputs are described in [action.yml](action.yml).
+with a commit hash. The inputs are described in [action.yml](action.yml). The output
+`changed` is `true` if the report lists a setting, so by default a change in code alone
+gives `false`.
+
+Changed on `main` after 0.2.0: only configuration files are reported by default. Before,
+program code was too. `include-code: true` brings that back.
 
 ## Use it on your machine
 
@@ -61,7 +68,8 @@ uvx --from git+https://github.com/YanpengQi7/serviceatlas serviceatlas impact --
 
 It compares your working tree with the commit where your branch left `main`.
 New files count after `git add`. The tool writes only to `.serviceatlas/`, which
-stays out of `git status`.
+stays out of `git status`. The exit code is 0 with and without changed settings, and 1 if
+the comparison failed. `.serviceatlas/pr-impact.md` exists only if a setting is listed.
 
 [Sample report](examples/sample-service/sample-output/pr-impact.md), made from
 [this change](examples/make_change.py) to a small sample service.
@@ -70,57 +78,89 @@ stays out of `git status`.
 
 | Kind | Examples of names |
 |---|---|
-| Timeout | `timeout`, `connectTimeoutMs`, `WithTimeout(...)`, `deadline` |
+| Timeout | `timeout`, `connectTimeoutMs`, `proxy_read_timeout`, `deadline` |
 | Retry | `max_retries`, `backoff`, `maxAttempts` |
 | Circuit breaker | `circuit_breaker` |
 | Health check | `periodSeconds`, `failureThreshold`, `initialDelaySeconds`, `start_period` |
-| Capacity | `pool_size`, `maxOpenConns`, `replicas`, `replicaCount`, `concurrency`, `maxConcurrentStreams`, `rate_limit` |
+| Capacity | `pool_size`, `maxOpenConns`, `replicas`, `replicaCount`, `workers`, `threads`, `concurrency`, `maxUnavailable`, `terminationGracePeriodSeconds`, `rate_limit` |
 | Queue consumer | `prefetch_count`, `auto_ack`, `acks_late` |
-| Environment variable | a variable the code starts or stops reading, or its default |
+| Environment variable | only with `--include-code`: a variable the code starts or stops reading, or its default |
 
 A setting is a name with a value: a number, a switch or a named constant.
-`timeout=timeout` is not reported, and neither is a setting that only moved.
-In YAML up to two keys above the name are shown, and a list item goes by its
+`timeout: {{ .Values.timeout }}` alone is not reported, and neither is a setting that
+only moved. In YAML up to two keys above the name are shown, and a list item goes by its
 `name:`, so you can see which probe of which container it is:
-`web.livenessProbe.periodSeconds`.
-
-It reads Python, JavaScript, TypeScript, Java, Go, YAML, JSON, TOML, Terraform
-and Dockerfiles. Tests, docs, examples, lock files and CI config are left out.
-
-Below the table it lists the files that import a file with a changed setting.
-Only direct imports are followed.
+`web.livenessProbe.periodSeconds`. A command line flag inside such a file counts too,
+for example `--timeout=30` in the `args` of a container or the `CMD` of a Dockerfile.
 
 It does not judge the change. Whether 116 connections are enough is for you to
 decide.
 
+### Which files
+
+Only configuration files, by name and type:
+
+| Files | Notes |
+|---|---|
+| `.yaml`, `.yml` | Kubernetes, Helm values and templates, Compose, `application.yml` |
+| `_*.tpl` | Helm helpers |
+| `Dockerfile*`, `*.Dockerfile`, `Containerfile*` | without `RUN`, which builds the image |
+| `.toml`, `.tf`, `.tfvars`, `.hcl` | |
+| `.properties`, `.ini`, `.env`, `.env.*`, `*.env` | also `.env.example` |
+| `.service`, `.timer`, `.socket` | systemd |
+| `.conf`, `.cfg`, `.cnf`, `Caddyfile`, `Procfile` | nginx, HAProxy, PostgreSQL, Redis: lines with one name and one value |
+| `.json`, `.jsonc`, `.json5` | only if the file name contains `config`, `settings`, `options`, `values`, `param`, `deploy`, `taskdef` or `daemon`, or a directory is called `config`, `deploy`, `k8s`, `helm`, `infra` or the like. Most other JSON is data. |
+
+The same with `.tpl`, `.tmpl`, `.gotmpl`, `.template` or `.j2` at the end, such as
+`nginx.conf.template`.
+
+Not configuration files, even if they look like one: program code, including `settings.py` and
+`next.config.js`; package manifests (`package.json`, `pyproject.toml`, `Cargo.toml`);
+settings of developer tools (`tsconfig.json`, `.golangci.yml`, `.*rc`); OpenAPI files and
+JSON schemas; Grafana dashboards.
+
+If settings changed there, the report says how many. **To list them, use
+`--include-code`** (in the Action: `include-code: true`). Python, JavaScript, TypeScript,
+Java and Go are read then, and environment variables that the code starts or stops
+reading count too. Below the table are the files that directly import a file with a
+changed setting. Expect more noise: about one row in three from code is a counter, a
+function name or the like.
+
+Never read: tests, docs, examples and samples, lock files, generated and vendored
+code, CI (`.github/`, `ci/`, `.gitlab-ci.yml`, `cloudbuild.yaml`, `Dockerfile.ci`), and Compose
+files for tests. XML, shell scripts and Jsonnet are not read either.
+
 ## How well it works
 
-I ran it on public pull requests from well-known projects:
+Measured on the last 380 commits of each of 17 projects that were not used while
+writing the rules, among them Helm charts of Datadog, Traefik and Ory, Zabbix, mailcow and
+Apache HertzBeat:
 
-| Pull requests | Result |
+| Question | Result |
 |---|---|
-| 100 recent ones from 5 projects | 1 has a report. A wider text search of the other diffs found no missed setting. |
-| 60 with a title about timeouts, retries, pool sizes or probes, from 31 projects | 28 change a setting. The report found 23 of them, and also reported 4 of the other 32. |
+| How often does it report? | 88 of 6,460 commits (1.4%). With `--include-code` 221 (3.4%). |
+| Are the rows right? | 97 of 110 random rows (88%). 8 of the 13 others are values that one project tests its charts with. |
+| What does it miss? | 132 commits change a line in a configuration file that has a number and a word such as timeout, retry, pool, probe or replica. 83 got a report. Of the other 49, one changes a setting: the replicas of a search index. |
 
-Not every row is worth your time: of 90 random rows from commits of 12 other projects,
-68 named a real change of a setting. Most of the others were counters and function
-names in code. In YAML, JSON, TOML and Dockerfiles 23 of 24 were right.
+If the change is in code, the default says only that something was left out. In 28
+pull requests about timeouts, retries, pools or probes, nearly all changed code: 2 get
+a report by default, 25 with `--include-code`.
 
-The rules were fixed before the runs in the table. The 28 were picked by an AI assistant
-that read the diffs before it saw any report, so check them yourself:
-[every pull request, the method and the misses](evidence/README.md).
+An AI assistant judged the rows and commits by reading the diffs, and nobody has checked it:
+[the method, the edge cases and older numbers](evidence/README.md).
 
 It misses:
 
 - values on another line than the name, such as a flag whose default is on its own
-  line. A Go flag such as `Flag("retries", "...").` with `Default("3")` below it, a
-  wrapped call such as `timeout=Timeout(` and the `name:` and `value:` lines
-  of a Kubernetes variable are read together.
+  line. The `name:` and `value:` lines of a Kubernetes variable are read together, and so
+  are a wrapped call such as `timeout=Timeout(` and a Go flag with `.Default("3")` below it.
+- a value that has no name, or an unusual one, such as `timeout 5 curl ...` in a script or
+  `restart: on-failure:5`
 - settings passed as text, such as `setProperty("mail.smtp.timeout", "10000")`
-- `setTimeout(...)`, because in browser code it is nearly always a timer
+- in code, `setTimeout(...)`, because in browser code it is nearly always a timer
 - `retry: false` that is new or gone in JavaScript and TypeScript, because it is
   nearly always an option of a query hook. A change from or to a number is reported.
-- file types it does not read, such as `.vue`, `.sh`, `.env` and Jsonnet
+- file types it does not read, such as `.xml`, `.sh`, `.vue` and Jsonnet
 
 ## Other commands
 

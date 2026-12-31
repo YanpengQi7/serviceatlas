@@ -8,6 +8,48 @@ pip install -e .
 python evidence/run.py
 ```
 
+## Configuration files only
+
+By default only settings in configuration files are reported now. Everything from "The three
+sets" on was measured before, on all files, so it describes `--include-code`.
+
+**Commits.** The last 380 commits without merges of each of 17 projects that had not been
+used before: the Helm charts of CloudNativePG, Datadog, Jenkins, Ory, Splunk OpenTelemetry
+Collector and Traefik; apollo, conductor-community, hertzbeat, ingress-nginx, jumpserver,
+mailcow, minio/operator, netbox-docker, opentelemetry-demo, penpot and zabbix-docker. The
+rules were fixed on other projects first. After the check a few names were added
+(`stop_grace_period`, `proxy_next_upstream_tries`) and files such as `collector.test.yaml` left
+out. The number of reports is from after that, the two samples are from before.
+
+**Rows.** At most 4 random rows per commit, then 110 of these at random. 97 are right: a
+reliability setting of the service changed as the row says. The 13 others: 8 from
+`hacks/values/` in ory/k8s, where the charts are tested, 2 from a log filter called
+`retryattempts`, 1 from a schema, 1 from a test configuration and 1 limit of a test runner.
+
+**Misses.** All 132 commits with a changed line in a configuration file that has a number or a
+switch and a word such as timeout, retry, pool, workers, replica, probe, threshold or grace
+period. 83 have a report, 6 of these only with rows like the wrong ones above. In the 49
+others one setting changed (`indexReplicasCount=0`). A change without any of these words would
+have gone unnoticed, and a commit with a report can still miss a single line.
+
+**Edge cases**, decided on the commits of the other projects:
+
+| File | Decision | Why |
+|---|---|---|
+| JSON | only if the name or directory says configuration | Without this, recorded HTTP responses gave rows such as `X-RateLimit-Remaining`. |
+| `package.json`, `Cargo.toml`, `pyproject.toml` | not configuration | They describe the build. Rows were versions of packages and settings of test runners. |
+| `.golangci.yml`, `tsconfig.json`, `.*rc` | not configuration | They set up tools of the developers. |
+| `settings.py`, `next.config.js` | code | They are programs, and the same noise as in other code comes with them. |
+| `application.yml`, `application.properties` | configuration | |
+| `RUN` in a Dockerfile | not read | `curl --retry 5` there builds the image. `ENV`, `CMD`, `ENTRYPOINT` and `HEALTHCHECK` count. |
+| `values-test.yaml` | configuration | It may belong to an environment called test. |
+| `docker-compose.integration.yml` | never read | |
+| rendered manifests and release bundles in the repository | configuration | They are installed. The same change can be listed twice. |
+
+**The older sets.** Of the 28 pull requests labelled as changing a setting, the default
+reports 2 and `--include-code` 25. Of the 200 recent ones, the default reports 1. This is from
+the diffs built with `git`, described below.
+
 ## The three sets
 
 [pull_requests.json](pull_requests.json) holds them.

@@ -1,5 +1,5 @@
 name: "ServiceAtlas reliability settings"
-description: "Comment on a pull request with the timeouts, retries, pool sizes and health checks it changes."
+description: "Comment on a pull request with the timeouts, retries, pool sizes and health checks it changes in configuration files."
 branding:
   icon: "shield"
   color: "orange"
@@ -11,6 +11,9 @@ inputs:
   base-ref:
     description: "Git ref to compare with. Default: the base branch of the pull request, or HEAD~1."
     default: ""
+  include-code:
+    description: "'true' also reports settings outside configuration files, such as in program code."
+    default: "false"
   comment:
     description: "Post the report as a pull request comment. It is always in the job summary."
     default: "true"
@@ -29,10 +32,10 @@ inputs:
 
 outputs:
   changed:
-    description: "'true' if a changed setting was found."
+    description: "'true' if the report lists a changed setting. By default only configuration files count."
     value: ${{ steps.run.outputs.changed }}
   report-path:
-    description: "Path of the Markdown report, empty if nothing was found."
+    description: "Path of the Markdown report, empty if it lists nothing."
     value: ${{ steps.run.outputs.report-path }}
 
 runs:
@@ -50,6 +53,7 @@ runs:
         PYTHON: ${{ steps.python.outputs.python-path }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_INCLUDE_CODE: ${{ inputs.include-code }}
         BASE_BRANCH: ${{ github.base_ref }}
         OPENAI_API_KEY: ${{ inputs.openai-api-key }}
         SERVICEATLAS_MODEL: ${{ inputs.model }}

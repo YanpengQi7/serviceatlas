@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import cache, partial
 
+from serviceatlas.scan.configfiles import config_format, not_settings
 from serviceatlas.scan.extract import detect_language
 from serviceatlas.scan.paths import is_service_file
 from serviceatlas.scan.reliability import is_comment
@@ -39,7 +40,7 @@ _NAME_KINDS: list[tuple[str, re.Pattern[str]]] = [
         r"visibility_?timeout|acks_?late|auto_?ack|auto_?commit"
         r"|prefetch(_?(count|multiplier|size|limit|messages))?$", re.I)),
     (TIMEOUT, re.compile(r"time_?out|deadline", re.I)),
-    (RETRY, re.compile(r"retr(y|ies)|back_?off|max\w*attempts", re.I)),
+    (RETRY, re.compile(r"retr(y|ies)|back_?off|max\w*attempts|upstream_?tries", re.I)),
     (CIRCUIT_BREAKER, re.compile(r"circuit_?breaker", re.I)),
     (HEALTH_CHECK, re.compile(
         r"^(health_?check\w*|initialDelaySeconds|periodSeconds|failureThreshold|successThreshold"
@@ -47,8 +48,11 @@ _NAME_KINDS: list[tuple[str, re.Pattern[str]]] = [
     (CAPACITY, re.compile(
         r"pool_?size|max_?overflow|max_?(open_?|idle_?)?conn(ection)?s|max\w*workers|concurrency(_?limit)?$"
         r"|max\w*concurrent|^(min_?|max_?)?replica(s|_?count)$|^(min|max)_?instances$|rate_?limit|maxUnavailable|maxSurge"
-        r"|terminationGracePeriodSeconds", re.I)),
+        r"|terminationGracePeriodSeconds|^stop_?grace_?period$", re.I)),
 ]
+# In program code these are mostly lists and counters.
+_CONFIG_CAPACITY = re.compile(
+    r"(^|_)(workers|threads|parallelism)$|^worker_(processes|connections)$|^maxconn$|^minAvailable$", re.I)
 # Names that carry a keyword but are not settings: browser timers, error
 # classes, handlers, interface text.
 _NOT_A_SETTING = re.compile(
@@ -77,7 +81,7 @@ _DECLARATION = re.compile(
 _TYPE_ONLY = re.compile(r"^(number|string|boolean|any|unknown|undefined|null|NodeJS\.\w+|[ |])+$")
 # The value of a command line flag (`--timeout=5 --other`) ends at the next space.
 _WORD = re.compile(
-    r"""=?\s*("[^"]*"|'[^']*'|(?:\{\{.*?\}\}|\$\{[^}]*\}|[^\s"',\]])+)""")
+    r"""(?::-|[=:])?\s*("[^"]*"|'[^']*'|(?:\{\{.*?\}\}|\$\{[^}]*\}|[^\s"',\]])+)""")
 _FLAG = re.compile(r"--?[A-Za-z]")  # the next flag, so this one has no value; -1 is a value
 # A function that is being defined, not a call: `const fetchWithTimeout = async (`.
 _FUNCTION = re.compile(r"async\b|function\b")
@@ -102,6 +106,7 @@ _PROBE = re.compile(r"liveness|readiness|startup", re.I)
 _UI_NAME = re.compile(r"retry|prefetch|set\w*Retry\w*")
 _UI_VALUE = re.compile(
     r"(true|false)|\{(true|false)\}(\s*/?>.*)?|(async\s+)?(\w+|\([^()]*\))\s*=>[^\d]*", re.S)
+_FLOW = re.compile(r"(?:-\s+)*[\"']?[\w.-]+[\"']?\s*:\s*\{(?!\{)")
 MAX_CALL_LINES = 20
 MAX_LINE = 400  # a longer one is generated or minified
 MAX_PARENTS = 2
@@ -110,15 +115,28 @@ _CONCRETE = re.compile(r"\d|\b([Tt]rue|[Ff]alse)\b|\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+
 
 # The digit in `metav1.Object`, `int32` and `GetAsInt64` is no value.
 _DIGIT_IN_TYPE = re.compile(r"\b[a-z]+\d\w*(?=\.[A-Za-z_])|\b\w*([Ii]nt|[Ff]loat)\d+\b")
+# `{{ index .Values "text2vec" "replicas" }}`
+_TEXT_IN_TEMPLATE = re.compile(r"""(?<=\s)"[A-Za-z][^"]*"(?=[^{}]*\}\})""")
 # `express-rate-limit: ^8.2.2` and `retry = { version = "1.4" }` are packages.
 _PACKAGE = re.compile(r"""["']?[\^~<>=v ]*\d+\.\d+\.\d+(?!\.?\d)|\{.*\bversion\s*=\s*["']""")
 
 _LANGUAGES = {"python", "typescript", "javascript", "java", "go", "yaml", "json", "toml",
-              "terraform", "dockerfile"}
+              "terraform", "dockerfile", "ini", "conf"}
 _CODE = {"python", "typescript", "javascript", "java", "go"}
 _CONFIG = {"yaml", "json", "terraform"}
-# For the old and the new file: the key on each line and the keys above it.
-Sides = Callable[[], list[Mapping[int, tuple[str, tuple[str, ...]]]]]
+_WORDS = {"dockerfile", "ini", "conf"}  # a value ends at the next space
+# `spring.mvc.async.request-timeout=30s`, and in .conf files also `proxy_read_timeout 60s;`.
+_INI_LINE = re.compile(r"\s*(?:export\s+)?([A-Za-z_][\w.\[\]-]*)\s*(?:\+?=|:)\s*(.+)")
+_CONF_LINE = re.compile(r"\s*([A-Za-z_][\w.-]*(?:(?<=timeout)\s+[a-z-]+(?=\s+\S+\s*$))?)(?:\s*(?:\+?=|:)\s*|\s+)(.+)")
+_LINE_END = re.compile(r"\s+[#;].*$|\s*[;,]\s*$|\s+$")
+
+
+@dataclass(frozen=True)
+class Side:
+    """What the whole old or new file says about its lines."""
+
+    keys: Mapping[int, tuple[str, tuple[str, ...]]]  # YAML: the key on a line and the keys above it
+    ignored: set[int]
 
 
 @dataclass(frozen=True)
@@ -145,6 +163,11 @@ class SettingChange:
     path: str
     before: Setting | None
     after: Setting | None
+
+    @property
+    def in_config(self) -> bool:
+        """True if it is in a configuration file, not in code, a package manifest or the like."""
+        return config_format(self.path) is not None
 
     @property
     def action(self) -> str:
@@ -201,10 +224,12 @@ def _open_quote(text: str, end: int) -> int | None:
     return opened
 
 
-def _kind_of(name: str) -> str | None:
+def _kind_of(name: str, language: str = "") -> str | None:
     if _NOT_A_SETTING.search(name):
         return None
     flat = name.replace("-", "_")
+    if language and language not in _CODE and _CONFIG_CAPACITY.search(flat):
+        return CAPACITY
     return next((kind for kind, pattern in _NAME_KINDS if pattern.search(flat)), None)
 
 
@@ -293,10 +318,24 @@ def _go_flags(text: str, line: int, below: list[str]) -> list[tuple[Setting, int
     return found
 
 
+def _whole_line(text: str, line: int, language: str) -> Setting | None:
+    """The setting of a line that is one name and one value."""
+    match = (_CONF_LINE if language == "conf" else _INI_LINE).match(text)
+    if not match or not (
+            kind := _kind_of(match[1], language) or _kind_of(match[1].rsplit(".", 1)[-1], language)):
+        return None
+    value = _LINE_END.sub("", match[2])
+    return Setting(kind, match[1], value, line, text.strip(), line) if value and value != "{" else None
+
+
 def settings_in(text: str, line: int, language: str, below: list[str] | None = None) -> list[Setting]:
     """All settings on one line of source. ``below`` are the lines that follow it."""
+    if len(text) > MAX_LINE and language not in _CODE:
+        text = _LINE_END.sub("", text)  # a long comment behind a short value
     if len(text) > MAX_LINE or is_comment(text, language):
         return []
+    if language in {"ini", "conf"} and (whole := _whole_line(text, line, language)):
+        return [whole]
     found: list[Setting] = []
     stripped = text.strip()
     env_patterns = [_ENV, _ENV_JS] if language in _CODE else []
@@ -310,10 +349,12 @@ def settings_in(text: str, line: int, language: str, below: list[str] | None = N
         covered[flag.kind] = end
         found.append(flag)
     for match in _IDENT.finditer(text):
-        kind = _kind_of(match[0])
+        kind = _kind_of(match[0], language)
         if kind is None or match.start() < covered.get(kind, 0):
             continue
         rest = text[match.end():]
+        if language == "yaml" and text[:match.start()].endswith("$"):
+            continue  # a variable of a Helm template
         if language in _CODE:
             opened = _open_quote(text, match.start())
             # Inside a string: only a quoted key such as {"timeout": 5} counts.
@@ -322,11 +363,13 @@ def settings_in(text: str, line: int, language: str, below: list[str] | None = N
         assign = _ASSIGN.match(rest)
         more = 0
         is_flag = language not in _CODE and text[:match.start()].endswith("-")
-        if (is_flag and rest[:1] in "= ") or (language == "dockerfile" and assign):
+        if (is_flag and rest[:1] in "= ") or (language in _WORDS and assign):
             word = _WORD.match(rest)
             if not word or _FLAG.match(word[1]):
                 continue
-            start, value = match.end() + word.start(1), word[1]
+            start, value = match.end() + word.start(1), word[1].rstrip(";")
+            if value.endswith("}") and "{" not in value:  # `{$HTTP_TIMEOUT:30}`
+                value = value.rstrip("}")
         elif assign:
             start = match.end() + assign.end()
             whole, more = _whole_call(text, start, below or [])
@@ -356,7 +399,7 @@ def _named_value(above: str, text: str, line: int, language: str) -> list[Settin
         return []
     found = []
     for match in _NAME_VALUE.finditer(both):
-        kind = _kind_of(match[1])
+        kind = _kind_of(match[1], language)
         value = _value_at(both, match.end())
         if kind and value and match.end() > len(above) + 1:
             found.append(Setting(kind, match[1], value, line, f"{match[1]}: {value}", line))
@@ -379,6 +422,8 @@ def _collect(lines: list[tuple[int, str]], language: str, above: str) -> list[Se
 def _key(setting: Setting) -> tuple[str, str]:
     """Name and value without layout, so that a formatter does not change a setting."""
     value = re.sub(r"\s+", "", setting.value).replace("'", '"').replace(",)", ")")
+    if value.count('"') == 2:
+        value = value.strip('"')  # `"100%"` and `100%`
     return setting.name, value
 
 
@@ -414,19 +459,27 @@ def _pair(before: list[Setting], after: list[Setting],
     return pairs
 
 
-def _keys_above(diff: DiffResult, path: str) -> list[Mapping[int, tuple[str, tuple[str, ...]]]]:
-    return [key_parents(lines) for lines in diff.both_sides(path)]
+def _sides(diff: DiffResult, path: str, language: str) -> list[Side]:
+    return [Side(key_parents(lines) if language == "yaml" else {}, not_settings(lines, language))
+            for lines in diff.both_sides(path)]
 
 
-def _compare(path: str, hunk: Hunk, language: str, sides: Sides | None) -> list[SettingChange]:
+def _compare(path: str, hunk: Hunk, language: str, sides: Callable[[], list[Side]] | None) -> list[SettingChange]:
     def collect(lines: list[tuple[int, str]], side: int) -> list[Setting]:
         found = _collect(lines, language, hunk.before)
         if not found or sides is None:
             return found
-        keys = sides()[side]
+        file = sides()[side]
+        ignored = file.ignored | not_settings(dict(lines), language)
         out = []
         for s in found:
-            key, above = keys.get(s.line, ("", ()))
+            if s.line in ignored:
+                continue
+            key, above = file.keys.get(s.line, ("", ()))
+            if key.endswith(f".{s.name}"):  # `spring.redis.timeout: 5s`
+                above, key = (*above, key.removesuffix(f".{s.name}")), s.name
+            elif key and key != s.name and _FLOW.match(s.text):  # `livenessProbe: {periodSeconds: 10}`
+                above, key = (*above, key), s.name
             out.append(replace(s, parents=above) if key == s.name else s)
         return out
 
@@ -465,7 +518,7 @@ def _is_worth_reporting(change: SettingChange) -> bool:
         return False
     if any(map(_PACKAGE.match, values)):
         return False
-    return any(_CONCRETE.search(_DIGIT_IN_TYPE.sub("", v)) for v in values)
+    return any(_CONCRETE.search(_DIGIT_IN_TYPE.sub("", _TEXT_IN_TEMPLATE.sub("", v))) for v in values)
 
 
 def _line(setting: Setting) -> tuple[str, str]:
@@ -486,12 +539,12 @@ def changed_settings(diff: DiffResult) -> list[SettingChange]:
     """Settings changed by the diff: removed first, then changed, then added."""
     changes: list[SettingChange] = []
     for path in diff.changed_files:
-        language = detect_language(path.rsplit("/", 1)[-1])
+        language = config_format(path) or detect_language(path.rsplit("/", 1)[-1])
         if language not in _LANGUAGES or not is_service_file(path):
             continue
         hunks = diff.hunks.get(path, [])
         # The whole file is only needed for a hunk with a setting.
-        sides = cache(partial(_keys_above, diff, path)) if language == "yaml" else None
+        sides = cache(partial(_sides, diff, path, language)) if language not in _CODE else None
         for hunk in hunks:
             changes += _compare(path, hunk, language, sides)
 

@@ -63,7 +63,8 @@ _PATTERNS: list[tuple[str, frozenset[str], re.Pattern[str]]] = [
 
 _COMMENT = {
     "python": ("#",), "yaml": ("#",), "toml": ("#",), "dockerfile": ("#",),
-    "terraform": ("#", "//", "/*", "*"),
+    "terraform": ("#", "//", "/*", "*"), "json": ("//", "/*"),
+    "ini": ("#", ";", "!"), "conf": ("#", ";"),
     "go": ("//", "/*", "*"), "java": ("//", "/*", "*"),
     "javascript": ("//", "/*", "*"), "typescript": ("//", "/*", "*"),
 }

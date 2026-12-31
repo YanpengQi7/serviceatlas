@@ -81,7 +81,7 @@ def test_nothing_found_means_no_comment(comment):
 def test_old_report_is_withdrawn_when_the_change_is_gone(comment):
     log, _ = comment(found=False, EXISTING="11")
     assert "--method PATCH" in log
-    assert "no longer changes" in log
+    assert "no changed reliability setting left" in log
 
 
 def test_read_only_token_does_not_fail_the_job(comment):

@@ -38,13 +38,13 @@ def run(tmp_path):
     )
     python.chmod(0o755)
 
-    def run():
+    def run(**env):
         return subprocess.run(
             ["bash", str(ROOT / "scripts" / "action-run.sh")], cwd=repo, capture_output=True, text=True,
             env={"PATH": os.environ["PATH"], "PYTHON": str(python), "RUNNER_TEMP": str(tmp_path),
                  "GITHUB_ACTION_PATH": str(ROOT), "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
                  "GITHUB_OUTPUT": str(tmp_path / "output"), "INPUT_PATH": ".", "INPUT_BASE_REF": "",
-                 "BASE_BRANCH": "main"},
+                 "BASE_BRANCH": "main", **env},
         )
 
     run.repo = repo
@@ -68,3 +68,11 @@ def test_a_base_branch_that_is_missing_is_fetched(run):
     result = run()
     assert result.returncode != 0
     assert "gone" in result.stderr
+
+
+@pytest.mark.parametrize(("value", "expected"), [("true", True), ("false", False), ("", False)])
+def test_include_code(run, value, expected):
+    _git(run.repo, "update-ref", "refs/remotes/origin/main", "main")
+    result = run(INPUT_INCLUDE_CODE=value)
+    assert result.returncode == 0, result.stderr
+    assert ("--include-code" in result.stdout) is expected

@@ -14,6 +14,7 @@ The tests need no API key and no network.
 ## Where things are
 
 - What counts as a setting: [`serviceatlas/update/settings.py`](serviceatlas/update/settings.py)
+- Which files are configuration files: [`serviceatlas/scan/configfiles.py`](serviceatlas/scan/configfiles.py)
 - Which files are left out: [`serviceatlas/scan/paths.py`](serviceatlas/scan/paths.py)
 - The report: [`serviceatlas/update/impact.py`](serviceatlas/update/impact.py)
 - The GitHub Action: [`action.yml`](action.yml) and [`scripts/`](scripts)

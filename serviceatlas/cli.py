@@ -129,12 +129,22 @@ def impact(
     since: str = typer.Option("HEAD~1", "--since", help="Git ref to compare with, e.g. main."),
     path: str = typer.Option(".", "--path", help="Directory of the service."),
     no_model: bool = typer.Option(False, "--no-model", help="Never call a model."),
+    include_code: bool = typer.Option(
+        False, "--include-code",
+        help="Also list settings outside configuration files, such as in program code."),
 ) -> None:
-    """List the reliability settings changed since a git ref."""
+    """List the reliability settings changed in configuration files since a git ref.
+
+    The exit code is 0 with and without changes, and 1 if the comparison failed.
+    The report is saved only if it lists a setting.
+    """
     from serviceatlas.llm.client import LLMError
     from serviceatlas.update.gitdiff import GitDiffReader, GitError
-    from serviceatlas.update.impact import ImpactAnalyzer, ReliabilityImpactReport
-    from serviceatlas.update.settings import changed_settings
+    from serviceatlas.update.impact import (
+        ImpactAnalyzer,
+        ReliabilityImpactReport,
+        reported_settings,
+    )
 
     config = _root(path)
     config.impact_path.unlink(missing_ok=True)  # never leave an old report behind
@@ -143,14 +153,17 @@ def impact(
         if not diff.changed_files:
             _ok(f"No changes since {since}.")
             return
-        if not changed_settings(diff):
+        changes, left_out = reported_settings(diff, include_code)
+        if not changes:
             # Most changes end here. Reading the repository is only needed to
             # find the files that import a changed one.
-            typer.echo(ReliabilityImpactReport(diff.changed_files).render())
+            typer.echo(ReliabilityImpactReport(
+                diff.changed_files, left_out=left_out, include_code=include_code).render())
             return
         with MetadataStore(config.db_path) as store:
             _rescan(store, config)
-            report = ImpactAnalyzer(config, store, use_model=not no_model).analyze(diff)
+            report = ImpactAnalyzer(config, store, use_model=not no_model,
+                                    include_code=include_code).analyze(diff)
     except (GitError, LLMError) as exc:
         _err(str(exc))
         raise typer.Exit(code=1) from exc

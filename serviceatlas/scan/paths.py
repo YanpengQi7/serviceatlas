@@ -5,12 +5,14 @@ from __future__ import annotations
 import re
 
 _TEST_RE = re.compile(
-    r"(^|/)(([\w-]+[-_]|unit|system)?tests?|testing|testutils?|playwright|__tests__|e2e|testdata|fixtures|cypress|__mocks__|spec|docs?|examples?|example_dags)/"
+    r"(^|/)(([\w-]+[-_]|unit|system)?tests?|testing|testutils?|playwright|__tests__|e2e|testdata|fixtures|cypress|__mocks__|spec|docs?|([\w-]+-)?examples?|samples|example_dags)/"
     r"|(^|/)(cypress|playwright|jest|vitest)\.config\.\w+$"
     r"|(^|/)(test_[^/]*|conftest)\.py$"
     r"|_test\.(py|go)$"
     r"|\.(test|spec|stories|cy|e2e|e2e-spec)\.[jt]sx?$"
-    r"|Tests?\.java$",
+    r"|Tests?\.java$"
+    r"|\.(test|e2e)\.(ya?ml|json|toml)$"
+    r"|(^|/)(docker-)?compose[.-]([\w.-]+[.-])?(tests?|testing|integration|e2e|ci)\.ya?ml$",
 )
 _GENERATED_RE = re.compile(
     r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|composer\.lock)$"
@@ -18,8 +20,9 @@ _GENERATED_RE = re.compile(
     r"|\.min\.js$|\.pb\.go$|_pb2(_grpc)?\.py$|\.d\.ts$",
 )
 _CI_RE = re.compile(
-    r"(^|/)(\.github|\.circleci|\.ci|\.gitlab)/|(^|/)\.gitlab-ci\.ya?ml$"
-    r"|(^|/)ci/[^/]*values\.ya?ml$"  # values a Helm chart is tested with (chart-testing)
+    r"(^|/)(\.github|\.circleci|\.ci|ci|\.gitlab|\.azure|\.azure-pipelines|\.buildkite|\.tekton)/"
+    r"|(^|/)(\.gitlab-ci|\.travis|\.drone|\.packit|\.?appveyor|bitbucket-pipelines|cloudbuild|azure-pipelines)"
+    r"[\w.-]*\.ya?ml$|(^|/)Dockerfile[.-]ci$"
 )
 
 

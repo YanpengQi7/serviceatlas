@@ -41,8 +41,8 @@ def repo(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _impact(path, since="main"):
-    result = CliRunner().invoke(app, ["impact", "--since", since, "--path", str(path)])
+def _impact(path, since="main", options=("--include-code",)):
+    result = CliRunner().invoke(app, ["impact", "--since", since, "--path", str(path), *options])
     return result, path / ".serviceatlas" / "pr-impact.md"
 
 
@@ -147,3 +147,31 @@ def test_kubernetes_variable_in_a_real_diff(repo):
 def test_python_dash_m():
     out = subprocess.run([sys.executable, "-m", "serviceatlas", "version"], capture_output=True, text=True)
     assert out.stdout.startswith("serviceatlas "), out.stderr
+
+
+NOT_SHOWN = "Not shown: 2 changed settings outside configuration files, such as in program code."
+
+
+def test_only_configuration_files_by_default(repo):
+    (repo / "values.yaml").write_text("replicas: 3\n")
+    _git(repo, "add", "-A")
+    result, report = _impact(repo, options=())
+    assert result.exit_code == 0, result.output
+    text = report.read_text()
+    assert "| added | Capacity: `replicas` | — | `3` | `values.yaml:1` |" in text
+    assert "pay.py" not in text
+    assert f"{NOT_SHOWN} To see them, use `--include-code`, or `include-code: true`" in text
+
+
+def test_only_code_changed(repo):
+    _impact(repo)
+    result, report = _impact(repo, options=())
+    assert result.exit_code == 0
+    assert "setting found in configuration files." in result.output
+    assert NOT_SHOWN in result.output
+    assert not report.exists()
+
+
+def test_nothing_is_left_out_with_the_option(repo):
+    result, _ = _impact(repo)
+    assert "Not shown" not in result.output

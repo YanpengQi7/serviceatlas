@@ -1,5 +1,7 @@
 """Run the report on the pull requests in pull_requests.json and write results.md.
 
+The table is what ``--include-code`` reports; the text says how many remain by default.
+
     python evidence/run.py
 
 Downloads public diffs from github.com into evidence/diffs/ (kept, not
@@ -52,6 +54,7 @@ def main() -> None:
             hunks = parse_patch(diff_of(pr["repo"], pr["number"]))
             changes = changed_settings(DiffResult(list(hunks), "", hunks))
             pr["reported"] = bool(changes)
+            pr["default"] = any(c.in_config for c in changes)
             found += len(changes)
             if not changes and not pr.get("changes_a_setting"):
                 continue
@@ -60,7 +63,8 @@ def main() -> None:
             link = f"[{pr['repo']}#{pr['number']}](https://github.com/{pr['repo']}/pull/{pr['number']})"
             rows.append(f"| {link} | {label} | {names} |")
         reported = [p for p in prs if p["reported"]]
-        lines += [f"## {title}", "", f"{len(reported)} of {len(prs)} have a report, {found} rows in total."]
+        lines += [f"## {title}", "", f"{len(reported)} of {len(prs)} have a report, {found} rows in total. "
+                  f"{sum(p['default'] for p in prs)} have one by default, from configuration files only."]
         if name == "about-settings":
             real = [p for p in prs if p["changes_a_setting"]]
             hit = [p for p in real if p["reported"]]
