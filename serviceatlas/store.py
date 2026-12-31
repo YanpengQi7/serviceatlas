@@ -71,6 +71,7 @@ class FileRecord:
     classes: list[str] = field(default_factory=list)
     functions: list[str] = field(default_factory=list)
     routes: list[str] = field(default_factory=list)
+    systems: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -139,6 +140,10 @@ class MetadataStore:
         )
         self.conn.commit()
 
+    def commit(self) -> None:
+        """Save what the methods below wrote. One commit per scan: each one waits for the disk."""
+        self.conn.commit()
+
     def upsert_file(self, rec: FileRecord) -> None:
         self.conn.execute(
             """
@@ -152,21 +157,18 @@ class MetadataStore:
             """,
             (rec.path, rec.language, rec.size, rec.line_count, rec.preview),
         )
-        self.conn.commit()
 
     def add_chunks(self, chunks: list[Chunk]) -> None:
         self.conn.executemany(
             "INSERT INTO chunks (path, start_line, end_line, content) VALUES (?, ?, ?, ?)",
             [(c.path, c.start_line, c.end_line, c.content) for c in chunks],
         )
-        self.conn.commit()
 
     def add_deps(self, deps: list[Dep]) -> None:
         self.conn.executemany(
             "INSERT INTO deps (src_path, target, kind, detail) VALUES (?, ?, ?, ?)",
             [(d.src_path, d.target, d.kind, d.detail) for d in deps],
         )
-        self.conn.commit()
 
     def add_signals(self, signals: list[Signal]) -> None:
         self.conn.executemany(
@@ -174,7 +176,6 @@ class MetadataStore:
             "VALUES (?, ?, ?, ?, ?)",
             [(s.path, s.kind, s.detail, s.start_line, s.end_line) for s in signals],
         )
-        self.conn.commit()
 
     # --- reads ---------------------------------------------------------
     def get_files(self) -> list[FileRecord]:
