@@ -43,7 +43,7 @@ jobs:
         with:
           fetch-depth: 0
       # The commit to run. The newest one: git ls-remote https://github.com/YanpengQi7/serviceatlas main
-      - uses: YanpengQi7/serviceatlas@a53c4ccd747c1239e3e5ddb99a655017a538217a
+      - uses: YanpengQi7/serviceatlas@8b6b5c9c6dfe22f9b76619c875dc71963421a40d
 ```
 
 It keeps one comment per `path` up to date, and writes none when no configuration file
