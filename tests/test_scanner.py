@@ -1,4 +1,6 @@
+from serviceatlas.ingest import ingest
 from serviceatlas.scan.scanner import RepoScanner, is_supported
+from serviceatlas.store import MetadataStore
 
 
 def test_is_supported():
@@ -28,3 +30,15 @@ def test_scan_ignores_own_output(tmp_repo):
     docs.mkdir(parents=True)
     (docs / "runbook.md").write_text("redis", encoding="utf-8")
     assert not any("service-atlas" in r.path for r in RepoScanner(tmp_repo).scan())
+
+
+def test_a_scan_is_one_commit(tmp_repo):
+    """A commit per file made a scan of a large repository take minutes."""
+    with MetadataStore(tmp_repo / "x.db") as store:
+        statements = []
+        store.conn.set_trace_callback(statements.append)
+        ingest(store, str(tmp_repo))
+        rows = [i for i, s in enumerate(statements) if "INSERT" in s]
+        commits = [i for i, s in enumerate(statements) if s == "COMMIT" and i > rows[0]]
+        assert len(rows) > 3
+        assert commits == [len(statements) - 1]

@@ -133,7 +133,8 @@ def impact(
     """List the reliability settings changed since a git ref."""
     from serviceatlas.llm.client import LLMError
     from serviceatlas.update.gitdiff import GitDiffReader, GitError
-    from serviceatlas.update.impact import ImpactAnalyzer
+    from serviceatlas.update.impact import ImpactAnalyzer, ReliabilityImpactReport
+    from serviceatlas.update.settings import changed_settings
 
     config = _root(path)
     config.impact_path.unlink(missing_ok=True)  # never leave an old report behind
@@ -141,6 +142,11 @@ def impact(
         diff = GitDiffReader(config.root).diff(since)
         if not diff.changed_files:
             _ok(f"No changes since {since}.")
+            return
+        if not changed_settings(diff):
+            # Most changes end here. Reading the repository is only needed to
+            # find the files that import a changed one.
+            typer.echo(ReliabilityImpactReport(diff.changed_files).render())
             return
         with MetadataStore(config.db_path) as store:
             _rescan(store, config)
@@ -151,9 +157,8 @@ def impact(
 
     text = report.render()
     typer.echo(text)
-    if report.changes:
-        config.impact_path.write_text(text, encoding="utf-8")
-        typer.echo(f"Saved to {config.impact_path}", err=True)
+    config.impact_path.write_text(text, encoding="utf-8")
+    typer.echo(f"Saved to {config.impact_path}", err=True)
 
 
 if __name__ == "__main__":

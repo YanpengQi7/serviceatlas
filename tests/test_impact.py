@@ -115,3 +115,11 @@ def test_long_values_show_the_part_that_differs(repo):
     _, report = _impact(repo, since="HEAD")
     assert "read_timeout, 30)` |" in report.read_text()
     assert "read_timeout, 600)` |" in report.read_text()
+
+
+def test_repository_is_not_read_when_no_setting_changed(repo, monkeypatch):
+    (repo / "svc" / "app" / "pay.py").write_text(PAY + "\n\nx = 1\n")
+    monkeypatch.setattr("serviceatlas.ingest.ingest", lambda *a: pytest.fail("scanned"))
+    result, _ = _impact(repo)
+    assert result.exit_code == 0, result.output
+    assert "No changed timeout" in result.output

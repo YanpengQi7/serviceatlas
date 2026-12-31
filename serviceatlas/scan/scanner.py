@@ -108,4 +108,5 @@ class RepoScanner:
             classes=ex.classes,
             functions=ex.functions,
             routes=ex.routes,
+            systems=ex.systems,
         )

@@ -28,16 +28,13 @@ def _record_to_rows(
     rec: FileRecord, scanner: RepoScanner, chunker: Chunker
 ) -> tuple[list[Chunk], list[Dep], list[Signal]]:
     """Read the file's full content to build chunks, deps, and reliability signals."""
-    from serviceatlas.scan.extract import extract  # local import to avoid cycle
-
     abs_path = scanner.root / rec.path
     content = abs_path.read_text(encoding="utf-8", errors="replace")
     chunks = chunker.chunk(rec.path, content)
 
     deps = _import_deps(rec)
-    ex = extract(content, rec.language)
     # A database named in a test or a lock file is not a dependency of the service.
-    for kind, target in ex.systems if is_service_file(rec.path) else []:
+    for kind, target in rec.systems if is_service_file(rec.path) else []:
         deps.append(Dep(src_path=rec.path, target=target, kind=kind))
 
     signals = extract_signals(content, rec.language, rec.path)
@@ -66,6 +63,7 @@ def ingest(store: MetadataStore, root: str) -> IngestResult:
         if signals:
             store.add_signals(signals)
             total_signals += len(signals)
+    store.commit()
 
     return IngestResult(
         files=len(records),
