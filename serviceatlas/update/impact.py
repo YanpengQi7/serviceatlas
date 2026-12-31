@@ -28,6 +28,7 @@ MAX_FILE_CHUNKS = 10
 MAX_ROWS = 40
 MAX_IMPORTERS = 8
 MAX_VALUE = 60
+_LONG_TEXT = re.compile(r"""(["'])[^"']{20,}\1""")
 
 
 def code(text: str, limit: int = MAX_VALUE) -> str:
@@ -43,6 +44,10 @@ def code(text: str, limit: int = MAX_VALUE) -> str:
 def _values(change: SettingChange) -> tuple[str, str]:
     """Before and after. Long values are cut to the part that differs."""
     before, after = (s.value if s else None for s in (change.before, change.after))
+    # A long description would push the number out of sight.
+    short = [_LONG_TEXT.sub(r"\1…\1", v) if v and len(v) > MAX_VALUE else v for v in (before, after)]
+    if short[0] != short[1]:
+        before, after = short
     if before and after and max(len(before), len(after)) > MAX_VALUE:
         same = len(os.path.commonprefix([before, after]))
         cut = max(0, same - 15)
@@ -100,7 +105,7 @@ class ReliabilityImpactReport:
             parts.append(f"### Sources\n\n{self.references}")
         parts.append(
             f"<sub>Changed files: {len(self.changed_files)}. Tests, docs, examples, lock files and CI "
-            "config are left out. A value that spans several lines is not seen.</sub>"
+            "config are left out. A value on another line than its name can be missed.</sub>"
         )
         return "\n\n".join(parts) + "\n"
 

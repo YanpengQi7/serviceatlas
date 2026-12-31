@@ -20,6 +20,7 @@ class Hunk:
 
     removed: list[tuple[int, str]] = field(default_factory=list)
     added: list[tuple[int, str]] = field(default_factory=list)
+    before: str = field(default="", compare=False)  # the unchanged line above, if known
 
 
 @dataclass
@@ -75,7 +76,7 @@ class GitDiffReader:
         common = ["diff", "--relative", "--no-color", "--no-ext-diff", "--no-textconv", "-M"]
         names = self._run([*common, "--name-only", "-z", base])
         patch = self._run(
-            ["-c", "core.quotepath=off", *common, "--unified=0",
+            ["-c", "core.quotepath=off", *common, "--unified=1",
              "--src-prefix=a/", "--dst-prefix=b/", base]
         )
         return DiffResult(
@@ -127,6 +128,7 @@ def parse_patch(patch: str) -> dict[str, list[Hunk]]:
                     if hunk.removed or hunk.added:
                         files.setdefault(path, []).append(hunk)
                         hunk = Hunk()
+                    hunk.before = text
                     old_no, old_left = old_no + 1, old_left - 1
                     new_no, new_left = new_no + 1, new_left - 1
             if hunk.removed or hunk.added:

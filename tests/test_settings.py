@@ -4,8 +4,8 @@ from serviceatlas.update.gitdiff import DiffResult, Hunk, parse_patch
 from serviceatlas.update.settings import changed_settings, settings_in
 
 
-def _changes(path, removed=(), added=()):
-    hunk = Hunk(list(enumerate(removed, 1)), list(enumerate(added, 1)))
+def _changes(path, removed=(), added=(), before=""):
+    hunk = Hunk(list(enumerate(removed, 1)), list(enumerate(added, 1)), before)
     diff = DiffResult([path], "", {path: [hunk]})
     return [
         (c.action, c.name, c.before and c.before.value, c.after and c.after.value)
@@ -26,6 +26,11 @@ def _changes(path, removed=(), added=()):
     ("k8s.yaml", "    failureThreshold: 5 # was 3", "failureThreshold", "5"),
     ("c.json", '  "maxRetries": 4,', "maxRetries", "4"),
     ("c.toml", 'read-timeout = "10s"', "read-timeout", '"10s"'),
+    ("compose.yml", "command: run worker --concurrency=4 --rpc-host=a:50051", "concurrency", "4"),
+    ("compose.yml", 'command: ["worker", "--max-retries=3", "--verbose"]', "max-retries", "3"),
+    ("d.yaml", "  - --timeout={{ .Values.timeout | default 5 }}", "timeout", "{{ .Values.timeout | default 5 }}"),
+    ("Dockerfile", "HEALTHCHECK --interval=30s --timeout=3s CMD curl localhost", "timeout", "3s"),
+    ("task.json", '{"name": "DB_TIMEOUT", "value": "30"},', "DB_TIMEOUT", '"30"'),
 ])
 def test_finds_setting(path, line, name, value):
     assert _changes(path, added=[line]) == [("added", name, None, value)]
@@ -44,6 +49,8 @@ def test_finds_setting(path, line, name, value):
     ("package-lock.json", '"p-retry": "4.6.2",'),
     ("web/locales/en.json", '"timeout": "Timeout 5"'),
     (".github/workflows/ci.yml", "timeout-minutes: 10"),
+    ("charts/app/unittests/deployment_test.yaml", "timeoutSeconds: 5"),
+    ("charts/app/ci/probes-values.yaml", "timeoutSeconds: 5"),
 ])
 def test_ignores(path, line):
     assert _changes(path, added=[line]) == []
@@ -102,3 +109,58 @@ def test_parse_patch_with_context_and_odd_content():
 def test_new_env_default_is_reported_once():
     before = 'TIMEOUT = float(os.environ.get("T", "2.0"))'
     assert _changes("a.py", [before], [before.replace("2.0", "0.5")]) == [("changed", "T", '"2.0"', '"0.5"')]
+
+
+def test_another_flag_of_the_same_command_is_not_a_change():
+    line = "command: run worker --concurrency=4 --rpc-host=a:50051"
+    assert _changes("compose.yml", [line], [line + " --max-tasks=100"]) == []
+    assert _changes("compose.yml", [line], [line.replace("=4", "=8")]) == [("changed", "concurrency", "4", "8")]
+
+
+def test_kubernetes_variable_with_its_name_on_the_line_above():
+    assert _changes("d.yaml", ['  value: "30"'], ['  value: "5"'], before="- name: HTTP_TIMEOUT") == [
+        ("changed", "HTTP_TIMEOUT", '"30"', '"5"')
+    ]
+    assert _changes("d.yaml", added=["- name: MAX_RETRIES", "  value: '3'"]) == [("added", "MAX_RETRIES", None, "'3'")]
+    assert _changes("d.yaml", ['  value: "30"'], ['  value: "5"'], before="- name: GREETING") == []
+
+
+def test_line_above_a_change_is_read_from_the_patch():
+    patch = (
+        "diff --git a/d.yaml b/d.yaml\n--- a/d.yaml\n+++ b/d.yaml\n"
+        '@@ -4,3 +4,3 @@\n - name: HTTP_TIMEOUT\n-  value: "30"\n+  value: "5"\n - name: X\n'
+    )
+    assert parse_patch(patch)["d.yaml"][0].before == "- name: HTTP_TIMEOUT"
+
+
+def test_wrapped_call_is_one_value():
+    one = "get(u, timeout=httpx.Timeout(5, connect=3))"
+    wrapped = ["get(", "    u,", "    timeout=httpx.Timeout(  # don't raise", "        5,", "        connect=3,", "    ),", ")"]
+    assert _changes("a.py", [one], wrapped) == []
+    assert _changes("a.py", [one], [w.replace("5", "9") for w in wrapped]) == [
+        ("changed", "timeout", "httpx.Timeout(5, connect=3)", "httpx.Timeout(9, connect=3)")
+    ]
+    assert _changes("a.py", added=["READ_TIMEOUT: float = Field(", "    default=10.0,", ")"]) == [
+        ("added", "READ_TIMEOUT", None, "Field(default=10.0)")
+    ]
+
+
+def test_layout_and_quotes_are_not_a_change():
+    assert _changes("a.py", ["timeout = '5s'"], ['timeout = "5s"']) == []
+    assert _changes("a.py", ["timeout = 30"], ["timeout = (", "    30  # don't wait longer", ")"]) == []
+    assert _changes("a.py", ["timeout = (3, 30)"], ["timeout = (3, 60)"]) == [
+        ("changed", "timeout", "(3, 30)", "(3, 60)")
+    ]
+
+
+def test_variable_that_moved_inside_a_file_is_not_a_change():
+    old, new = 'a = os.getenv("KUBECONFIG")', 'if x := os.getenv("KUBECONFIG"):'
+    hunks = [Hunk([(1, old)], []), Hunk([], [(9, new)])]
+    assert changed_settings(DiffResult(["a.py"], "", {"a.py": hunks})) == []
+    split = {"a.py": hunks[:1], "b.py": hunks[1:]}
+    assert len(changed_settings(DiffResult(["a.py", "b.py"], "", split))) == 2
+
+
+def test_client_setting_that_leaves_one_call_for_another_is_reported():
+    hunks = [Hunk([(1, "get(a, timeout=5)")], [(1, "get(a)")]), Hunk([(9, "get(b)")], [(9, "get(b, timeout=5)")])]
+    assert len(changed_settings(DiffResult(["a.py"], "", {"a.py": hunks}))) == 2

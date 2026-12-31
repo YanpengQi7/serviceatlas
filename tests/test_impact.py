@@ -123,3 +123,21 @@ def test_repository_is_not_read_when_no_setting_changed(repo, monkeypatch):
     result, _ = _impact(repo)
     assert result.exit_code == 0, result.output
     assert "No changed timeout" in result.output
+
+
+def test_long_text_does_not_hide_the_number(repo):
+    (repo / "x.py").write_text(
+        'READ_TIMEOUT = Field(description="Seconds to wait for one read from the socket, not the whole body", default=10)\n')
+    _git(repo, "add", "-A")
+    _, report = _impact(repo)
+    assert '`Field(description="…", default=10)`' in report.read_text()
+
+
+def test_kubernetes_variable_in_a_real_diff(repo):
+    text = 'env:\n  - name: HTTP_TIMEOUT\n    value: "30"\n  - name: X\n    value: "1"\n'
+    (repo / "d.yaml").write_text(text)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "x")
+    (repo / "d.yaml").write_text(text.replace("30", "5"))
+    _, report = _impact(repo, since="HEAD")
+    assert """| changed | Timeout: `HTTP_TIMEOUT` | `"30"` | `"5"` | `d.yaml:3` |""" in report.read_text()

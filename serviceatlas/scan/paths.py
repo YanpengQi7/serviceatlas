@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 _TEST_RE = re.compile(
-    r"(^|/)(([\w-]+[-_])?tests?|__tests__|e2e|testdata|fixtures|cypress|__mocks__|spec|docs?|examples?|example_dags)/"
+    r"(^|/)(([\w-]+[-_]|unit)?tests?|__tests__|e2e|testdata|fixtures|cypress|__mocks__|spec|docs?|examples?|example_dags)/"
     r"|(^|/)(cypress|playwright|jest|vitest)\.config\.\w+$"
     r"|(^|/)(test_[^/]*|conftest)\.py$"
     r"|_test\.(py|go)$"
@@ -17,7 +17,10 @@ _GENERATED_RE = re.compile(
     r"|(^|/)(vendor|third_party|locales?|i18n|lang|translations)/"
     r"|\.min\.js$|\.pb\.go$|_pb2(_grpc)?\.py$|\.d\.ts$",
 )
-_CI_RE = re.compile(r"(^|/)(\.github|\.circleci|\.ci|\.gitlab)/|(^|/)\.gitlab-ci\.ya?ml$")
+_CI_RE = re.compile(
+    r"(^|/)(\.github|\.circleci|\.ci|\.gitlab)/|(^|/)\.gitlab-ci\.ya?ml$"
+    r"|(^|/)ci/[^/]*values\.ya?ml$"  # values a Helm chart is tested with (chart-testing)
+)
 
 
 def is_test(path: str) -> bool:

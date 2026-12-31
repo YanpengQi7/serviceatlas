@@ -41,6 +41,15 @@ change without any of these words would have gone unnoticed.
 After the runs, one rule changed: a new default of an environment variable is
 now one row instead of two. It did not change which pull requests get a report.
 
+Later more rules changed, because of commits in other projects, such as Sentry's
+self-hosted setup, the Prometheus Helm charts and Open WebUI: wrapped calls are
+read as one value, a command line flag ends at the next space, and variables that
+only moved inside a file are left out. `results.md` is older than these changes.
+To check them, the diffs were built again with `git` for all but one pull request.
+That needs a guess of the base commit, so about ten of these diffs are not the ones
+GitHub shows. On the same diffs, old and new rules report the same pull requests,
+with a few more rows in four of them.
+
 ## The five misses in `about-settings`
 
 | Pull request | Why |

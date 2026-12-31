@@ -11,4 +11,4 @@
 
 - `app/notify.py`: `app/worker.py`
 
-<sub>Changed files: 3. Tests, docs, examples, lock files and CI config are left out. A value that spans several lines is not seen.</sub>
+<sub>Changed files: 3. Tests, docs, examples, lock files and CI config are left out. A value on another line than its name can be missed.</sub>
