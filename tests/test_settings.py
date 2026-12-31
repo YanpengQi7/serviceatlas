@@ -23,6 +23,17 @@ def _changes(path, removed=(), added=(), before=""):
     ("a.ts", "const client = new Redis({ maxRetriesPerRequest: 3, lazy: true })", "maxRetriesPerRequest", "3"),
     ("A.java", ".connectTimeout(Duration.ofSeconds(2))", "connectTimeout", "Duration.ofSeconds(2)"),
     ("k8s.yaml", "  replicas: 3", "replicas", "3"),
+    ("values.yaml", "replicaCount: 3", "replicaCount", "3"),
+    ("a.go", "uploadConcurrency = 2", "uploadConcurrency", "2"),
+    ("a.yaml", "concurrencyLimit: 5", "concurrencyLimit", "5"),
+    ("A.java", "private int maxConcurrentStreams = 50;", "maxConcurrentStreams", "50"),
+    ("a.ts", "maxJobWorkers: 4,", "maxJobWorkers", "4"),
+    ("a.py", "MAX_APPLY_ATTEMPTS = 5", "MAX_APPLY_ATTEMPTS", "5"),
+    ("compose.yml", "  start_period: 90s", "start_period", "90s"),
+    ("a.go", 'd := flag.Duration("http-timeout", 5*time.Second, "Time limit.")', "http-timeout", "5*time.Second"),
+    ("a.go", 'flag.DurationVar(&c.Timeout, "http-timeout", 30*time.Second,', "http-timeout", "30*time.Second"),
+    ("a.go", 'fs.IntVarP(&n, "max-retries", "r", 3, "Retries.")', "max-retries", "3"),
+    ("a.go", 'cmd.Flag("upload-concurrency", "Workers (0 = off).").Default("5").IntVar(&n)', "upload-concurrency", '"5"'),
     ("k8s.yaml", "    failureThreshold: 5 # was 3", "failureThreshold", "5"),
     ("c.json", '  "maxRetries": 4,', "maxRetries", "4"),
     ("c.toml", 'read-timeout = "10s"', "read-timeout", '"10s"'),
@@ -193,6 +204,15 @@ def test_client_setting_that_leaves_one_call_for_another_is_reported():
 def test_minus_one_is_a_value_and_not_another_flag(path, line):
     [(action, _, before, after)] = _changes(path, [line], [line.replace("30", "-1")])
     assert (action, before, after) == ("changed", "30", "-1")
+
+
+def test_default_of_a_go_flag_on_the_next_line():
+    lines = ['cmd.Flag("max-retries", "Retries.").', '\tDefault("5").IntVar(&c.MaxRetries)']
+    assert _changes("a.go", added=lines) == [("added", "max-retries", None, '"5"')]
+
+
+def test_go_log_field_is_not_a_flag():
+    assert _changes("a.go", added=['log.Info("x", zap.Int("max-retries", 3), zap.Duration("timeout", 5*time.Second))']) == []
 
 
 def test_flag_without_a_value():

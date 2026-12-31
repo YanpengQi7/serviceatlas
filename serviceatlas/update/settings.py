@@ -39,13 +39,14 @@ _NAME_KINDS: list[tuple[str, re.Pattern[str]]] = [
         r"visibility_?timeout|acks_?late|auto_?ack|auto_?commit"
         r"|prefetch(_?(count|multiplier|size|limit|messages))?$", re.I)),
     (TIMEOUT, re.compile(r"time_?out|deadline", re.I)),
-    (RETRY, re.compile(r"retr(y|ies)|back_?off|max_?attempts", re.I)),
+    (RETRY, re.compile(r"retr(y|ies)|back_?off|max\w*attempts", re.I)),
     (CIRCUIT_BREAKER, re.compile(r"circuit_?breaker", re.I)),
     (HEALTH_CHECK, re.compile(
-        r"^(health_?check\w*|initialDelaySeconds|periodSeconds|failureThreshold|successThreshold)$", re.I)),
+        r"^(health_?check\w*|initialDelaySeconds|periodSeconds|failureThreshold|successThreshold"
+        r"|start_?period)$", re.I)),
     (CAPACITY, re.compile(
-        r"pool_?size|max_?overflow|max_?(open_?|idle_?)?conn(ection)?s|max_?workers|(^|_)concurrency$"
-        r"|^(min_?|max_?)?replicas$|^(min|max)_?instances$|rate_?limit|maxUnavailable|maxSurge"
+        r"pool_?size|max_?overflow|max_?(open_?|idle_?)?conn(ection)?s|max\w*workers|concurrency(_?limit)?$"
+        r"|max\w*concurrent|^(min_?|max_?)?replica(s|_?count)$|^(min|max)_?instances$|rate_?limit|maxUnavailable|maxSurge"
         r"|terminationGracePeriodSeconds", re.I)),
 ]
 # Names that carry a keyword but are not settings: browser timers, error
@@ -80,6 +81,15 @@ _WORD = re.compile(
 _FLAG = re.compile(r"--?[A-Za-z]")  # the next flag, so this one has no value; -1 is a value
 # A function that is being defined, not a call: `const fetchWithTimeout = async (`.
 _FUNCTION = re.compile(r"async\b|function\b")
+# Go flags: `flag.Duration("timeout", 5*time.Second, "help")`, `fs.IntVarP(&n, "retries", "r", 3, "help")`.
+_GO_FLAG = re.compile(
+    r"""\.(?:Duration|Bool|String|Float64|Int|Int32|Int64|Uint|Uint32|Uint64)(?:Var)?(P)?\(
+        \s*(?:&[\w.]+,\s*)?"([\w.-]+)",\s*(?(1)"\w?",\s*)""", re.X)
+# A call with two arguments, such as `zap.Duration("timeout", d)`, is a log field.
+_GO_HELP = re.compile(r"""\s*,\s*(["`]|$)""")
+# Kingpin: `app.Flag("retries", "help").Default("3")`.
+_GO_KINGPIN = re.compile(r"""\.Flag\(\s*"([\w.-]+)"\s*,""")
+_GO_DEFAULT = re.compile(r"\.\s*Default(?=\()")
 # A pair such as `- name: HTTP_TIMEOUT` with `value: "30"`, on one or two lines.
 _NAME_VALUE = re.compile(
     r"""(?:^|[\s{,-])["']?name["']?\s*[:=]\s*["']?([\w.-]+)["']?\s*,?\s*
@@ -264,6 +274,25 @@ def _whole_call(text: str, start: int, below: list[str]) -> tuple[str, int]:
     return text, 0
 
 
+def _go_flags(text: str, line: int, below: list[str]) -> list[tuple[Setting, int]]:
+    """Command line flags of a Go program with their default, and where each default ends."""
+    found = []
+    for match in _GO_FLAG.finditer(text):
+        value = _value_at(text, match.end())
+        end = match.end() + len(value)
+        if (kind := _kind_of(match[2])) and value and _GO_HELP.match(text, end):
+            found.append((Setting(kind, match[2], value, line, text.strip(), line), end))
+    match = _GO_KINGPIN.search(text)
+    if match and (kind := _kind_of(match[1])):
+        chain, more = text[match.start():], 0
+        while chain.rstrip().endswith((".", ",", "(")) and more < len(below) and len(below[more]) <= MAX_LINE:
+            chain += below[more]
+            more += 1
+        if (default := _GO_DEFAULT.search(chain)) and (value := _call_arguments(chain[default.end():])):
+            found.append((Setting(kind, match[1], value, line, text.strip(), line + more), len(text)))
+    return found
+
+
 def settings_in(text: str, line: int, language: str, below: list[str] | None = None) -> list[Setting]:
     """All settings on one line of source. ``below`` are the lines that follow it."""
     if len(text) > MAX_LINE or is_comment(text, language):
@@ -277,6 +306,9 @@ def settings_in(text: str, line: int, language: str, below: list[str] | None = N
             default = _value_at(text, match.end()) if has_default else ""
             found.append(Setting(ENV_VAR, match[1], default, line, stripped))
     covered = {}  # kind -> end of the last value, so timeout=Timeout(5) counts once
+    for flag, end in _go_flags(text, line, below or []) if language == "go" else []:
+        covered[flag.kind] = end
+        found.append(flag)
     for match in _IDENT.finditer(text):
         kind = _kind_of(match[0])
         if kind is None or match.start() < covered.get(kind, 0):

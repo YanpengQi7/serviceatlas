@@ -73,8 +73,8 @@ stays out of `git status`.
 | Timeout | `timeout`, `connectTimeoutMs`, `WithTimeout(...)`, `deadline` |
 | Retry | `max_retries`, `backoff`, `maxAttempts` |
 | Circuit breaker | `circuit_breaker` |
-| Health check | `periodSeconds`, `failureThreshold`, `initialDelaySeconds` |
-| Capacity | `pool_size`, `maxOpenConns`, `replicas`, `concurrency`, `rate_limit` |
+| Health check | `periodSeconds`, `failureThreshold`, `initialDelaySeconds`, `start_period` |
+| Capacity | `pool_size`, `maxOpenConns`, `replicas`, `replicaCount`, `concurrency`, `maxConcurrentStreams`, `rate_limit` |
 | Queue consumer | `prefetch_count`, `auto_ack`, `acks_late` |
 | Environment variable | a variable the code starts or stops reading, or its default |
 
@@ -102,14 +102,19 @@ I ran it on public pull requests from well-known projects:
 | 100 recent ones from 5 projects | 1 has a report. A wider text search of the other diffs found no missed setting. |
 | 60 with a title about timeouts, retries, pool sizes or probes, from 31 projects | 28 change a setting. The report found 23 of them, and also reported 4 of the other 32. |
 
-The rules were fixed before these runs. The 28 were picked by an AI assistant
+Not every row is worth your time: of 90 random rows from commits of 12 other projects,
+68 named a real change of a setting. Most of the others were counters and function
+names in code. In YAML, JSON, TOML and Dockerfiles 23 of 24 were right.
+
+The rules were fixed before the runs in the table. The 28 were picked by an AI assistant
 that read the diffs before it saw any report, so check them yourself:
 [every pull request, the method and the misses](evidence/README.md).
 
 It misses:
 
 - values on another line than the name, such as a flag whose default is on its own
-  line. A wrapped call such as `timeout=Timeout(` and the `name:` and `value:` lines
+  line. A Go flag such as `Flag("retries", "...").` with `Default("3")` below it, a
+  wrapped call such as `timeout=Timeout(` and the `name:` and `value:` lines
   of a Kubernetes variable are read together.
 - settings passed as text, such as `setProperty("mail.smtp.timeout", "10000")`
 - `setTimeout(...)`, because in browser code it is nearly always a timer
