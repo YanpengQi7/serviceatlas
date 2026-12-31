@@ -3,7 +3,9 @@
 set -euo pipefail
 
 venv="$RUNNER_TEMP/serviceatlas-venv"
-"$PYTHON" -m venv "$venv"
+# -I: without it Python would import modules from the checkout, where a file such
+# as logging.py replaces the one from the standard library.
+"$PYTHON" -I -m venv "$venv"
 package="$GITHUB_ACTION_PATH"
 if [ -n "${OPENAI_API_KEY:-}" ]; then
   package="$package[llm]"
@@ -15,8 +17,12 @@ if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
 fi
 base="$INPUT_BASE_REF"
 if [ -z "$base" ] && [ -n "$BASE_BRANCH" ]; then
-  git fetch --quiet --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
   base="origin/$BASE_BRANCH"
+  # A full checkout has the branch already, and may have no credentials left to
+  # fetch it again (persist-credentials: false in a private repository).
+  if ! git rev-parse --verify --quiet "refs/remotes/$base^{commit}" > /dev/null; then
+    git fetch --quiet --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/$base"
+  fi
 fi
 base="${base:-HEAD~1}"
 

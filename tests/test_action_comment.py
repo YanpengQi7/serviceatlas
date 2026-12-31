@@ -1,6 +1,8 @@
 """scripts/action-comment.sh against a stand-in for the gh command."""
 
+import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,6 +12,7 @@ SCRIPT = Path(__file__).parent.parent / "scripts" / "action-comment.sh"
 GH = """#!/usr/bin/env bash
 echo "$@" >> "$LOG"
 if [ -n "${GH_FAILS:-}" ]; then exit 1; fi
+if [[ "$*" == *--paginate* ]] && [ -n "${COMMENTS:-}" ]; then jq -r "${@: -1}" <<< "$COMMENTS"; exit 0; fi
 if [[ "$*" == *--paginate* ]]; then printf '%s' "${EXISTING:-}"; exit 0; fi
 for arg in "$@"; do case "$arg" in body=@*) cat "${arg#body=@}" >> "$LOG";; esac; done
 """
@@ -41,6 +44,27 @@ def test_first_report_is_posted(comment):
     log, _ = comment()
     assert "--method POST repos/o/r/issues/7/comments" in log
     assert "<!-- serviceatlas-impact -->\n# Reliability settings changed" in log
+
+
+def test_each_directory_has_its_own_comment(comment):
+    log, _ = comment(INPUT_PATH="services/pay")
+    assert "<!-- serviceatlas-impact: services/pay -->\nDirectory: `services/pay`\n\n# Reliability" in log
+    log, _ = comment(INPUT_PATH=".")
+    assert "<!-- serviceatlas-impact -->\n# Reliability" in log
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
+def test_only_the_comment_of_this_directory_is_replaced(comment):
+    pages = json.dumps([
+        {"id": 1, "body": "about <!-- serviceatlas-impact -->"},
+        {"id": 2, "body": "<!-- serviceatlas-impact -->\nreport"},
+        {"id": 3, "body": "<!-- serviceatlas-impact: services/pay -->\nreport"},
+    ])
+    for path, number in ((".", 2), ("services/pay", 3)):
+        log, _ = comment(INPUT_PATH=path, COMMENTS=pages)
+        assert f"--method PATCH repos/o/r/issues/comments/{number} " in log
+    log, _ = comment(INPUT_PATH="services/other", COMMENTS=pages)
+    assert "--method POST" in log
 
 
 def test_second_report_replaces_the_first(comment):
