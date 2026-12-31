@@ -68,8 +68,10 @@ _ASSIGN = re.compile(
 _ENV = re.compile(
     r"""(?:os\.environ(?:\.get)?|os\.getenv|\bgetenv|os\.Getenv|os\.LookupEnv|System\.getenv)
         \s*[\[(]\s*["']([A-Za-z0-9_]+)["']\s*(?:,\s*)?""", re.X)
-_ENV_JS = re.compile(r"process\.env\.([A-Za-z0-9_]+)\s*(?:(?:\|\||\?\?)\s*)?")
-_DECLARATION = re.compile(r"\b(def|func|function|class|interface|type|import|from)\s+$")
+_ENV_JS = re.compile(r"process\.env\.([A-Za-z0-9_]+)\s*((?:\|\||\?\?)=?\s*)?")
+_DECLARATION = re.compile(
+    r"\b(def|func|function|class|interface|type|import|from)\s+$"
+    r"|^\s*func\s*\([^()]*\)\s*$")  # a Go method: `func (c *Client) withTimeout(`
 # `timeout: float` declares a type, it does not set anything.
 _TYPE_ONLY = re.compile(r"^(number|string|boolean|any|unknown|undefined|null|NodeJS\.\w+|[ |])+$")
 # The value of a command line flag (`--timeout=5 --other`) ends at the next space.
@@ -95,6 +97,11 @@ MAX_LINE = 400  # a longer one is generated or minified
 MAX_PARENTS = 2
 # A concrete value: a number, a switch, or a named constant.
 _CONCRETE = re.compile(r"\d|\b([Tt]rue|[Ff]alse)\b|\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b")
+
+# The digit in `metav1.Object`, `int32` and `GetAsInt64` is no value.
+_DIGIT_IN_TYPE = re.compile(r"\b[a-z]+\d\w*(?=\.[A-Za-z_])|\b\w*([Ii]nt|[Ff]loat)\d+\b")
+# `express-rate-limit: ^8.2.2` and `retry = { version = "1.4" }` are packages.
+_PACKAGE = re.compile(r"""["']?[\^~<>=v ]*\d+\.\d+\.\d+(?!\.?\d)|\{.*\bversion\s*=\s*["']""")
 
 _LANGUAGES = {"python", "typescript", "javascript", "java", "go", "yaml", "json", "toml",
               "terraform", "dockerfile"}
@@ -266,7 +273,7 @@ def settings_in(text: str, line: int, language: str, below: list[str] | None = N
     env_patterns = [_ENV, _ENV_JS] if language in _CODE else []
     for pattern in env_patterns:
         for match in pattern.finditer(text):
-            has_default = pattern is _ENV or match[0].rstrip().endswith(("||", "??"))
+            has_default = pattern is _ENV or match[2]
             default = _value_at(text, match.end()) if has_default else ""
             found.append(Setting(ENV_VAR, match[1], default, line, stripped))
     covered = {}  # kind -> end of the last value, so timeout=Timeout(5) counts once
@@ -424,7 +431,9 @@ def _is_worth_reporting(change: SettingChange) -> bool:
     if (_UI_NAME.fullmatch(change.name) and all(map(_UI_VALUE.fullmatch, values))
             and detect_language(change.path) in {"javascript", "typescript"}):
         return False
-    return any(map(_CONCRETE.search, values))
+    if any(map(_PACKAGE.match, values)):
+        return False
+    return any(_CONCRETE.search(_DIGIT_IN_TYPE.sub("", v)) for v in values)
 
 
 def _line(setting: Setting) -> tuple[str, str]:

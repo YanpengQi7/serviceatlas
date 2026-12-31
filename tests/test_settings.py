@@ -57,6 +57,14 @@ def test_finds_setting(path, line, name, value):
     ("a.tsx", "onClick={() => setRetryOpen(true)}"),
     ("charts/app/unittests/deployment_test.yaml", "timeoutSeconds: 5"),
     ("charts/app/ci/probes-values.yaml", "timeoutSeconds: 5"),
+    ("packages/testing/playwright/pages/Editor.ts", "await expect(x).toBe(y, { timeout: 1_000 })"),
+    ("systemtest/src/main/java/Logs.java", "client.withTimeout(30)"),
+    ("internal/testutil/chart.go", "replicas: 1"),
+    ("a.go", "func (c *Client) withRetry(ctx context.Context, a *wfv1.Action) error {"),
+    ("a.go", "retry := &wfv1.RetryAction{}"),
+    ("a.go", "RequestTimeout: params.RequestTimeout.GetAsInt64(),"),
+    ("package.json", '"express-rate-limit": "^8.2.2",'),
+    ("Cargo.toml", 'x-circuit-breaker = { path = "crates/breaker", version = "0.1.0" }'),
 ])
 def test_ignores(path, line):
     assert _changes(path, added=[line]) == []
@@ -96,6 +104,11 @@ def test_env_var_default():
     assert ("NOTIFY_TIMEOUT", '"0.5"') in [(s.name, s.value) for s in found]
     found = settings_in("const mode = process.env.MODE === 'x'", 1, "javascript")
     assert [(s.name, s.value) for s in found] == [("MODE", "")]
+
+
+def test_env_var_that_gets_a_default_by_assignment():
+    [setting] = settings_in("process.env.MODE ??= '1';", 1, "javascript")
+    assert (setting.name, setting.value) == ("MODE", "'1'")
 
 
 def test_parse_patch_with_context_and_odd_content():

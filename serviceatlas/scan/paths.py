@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 _TEST_RE = re.compile(
-    r"(^|/)(([\w-]+[-_]|unit)?tests?|__tests__|e2e|testdata|fixtures|cypress|__mocks__|spec|docs?|examples?|example_dags)/"
+    r"(^|/)(([\w-]+[-_]|unit|system)?tests?|testing|testutils?|playwright|__tests__|e2e|testdata|fixtures|cypress|__mocks__|spec|docs?|examples?|example_dags)/"
     r"|(^|/)(cypress|playwright|jest|vitest)\.config\.\w+$"
     r"|(^|/)(test_[^/]*|conftest)\.py$"
     r"|_test\.(py|go)$"
