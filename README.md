@@ -31,6 +31,9 @@ on: pull_request
 permissions:
   contents: read
   pull-requests: write   # for the comment
+concurrency:             # two quick pushes must not write two comments
+  group: reliability-settings-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   settings:
     runs-on: ubuntu-latest

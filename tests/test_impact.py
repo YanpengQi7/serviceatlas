@@ -1,4 +1,5 @@
 import subprocess
+import sys
 
 import pytest
 from typer.testing import CliRunner
@@ -141,3 +142,8 @@ def test_kubernetes_variable_in_a_real_diff(repo):
     (repo / "d.yaml").write_text(text.replace("30", "5"))
     _, report = _impact(repo, since="HEAD")
     assert """| changed | Timeout: `HTTP_TIMEOUT` | `"30"` | `"5"` | `d.yaml:3` |""" in report.read_text()
+
+
+def test_python_dash_m():
+    out = subprocess.run([sys.executable, "-m", "serviceatlas", "version"], capture_output=True, text=True)
+    assert out.stdout.startswith("serviceatlas "), out.stderr
