@@ -49,6 +49,12 @@ def test_finds_setting(path, line, name, value):
     ("package-lock.json", '"p-retry": "4.6.2",'),
     ("web/locales/en.json", '"timeout": "Timeout 5"'),
     (".github/workflows/ci.yml", "timeout-minutes: 10"),
+    ("a.go", "reader.prefetched = 64 << 10"),
+    ("a.go", "metadataPrefetchBytes := 64 << 10"),
+    ("web/signup.e2e.ts", "await page.waitForTimeout(500);"),
+    ("a.tsx", "useQuery({ ...options, retry: false })"),
+    ("a.tsx", "<Link href={url} prefetch={false}>"),
+    ("a.tsx", "onClick={() => setRetryOpen(true)}"),
     ("charts/app/unittests/deployment_test.yaml", "timeoutSeconds: 5"),
     ("charts/app/ci/probes-values.yaml", "timeoutSeconds: 5"),
 ])
@@ -188,3 +194,19 @@ def test_default_in_a_function_that_is_defined_over_several_lines():
 def test_minified_line_below_an_open_call_is_not_read():
     [setting] = settings_in("get(timeout=Timeout(5,", 1, "python", ["x" * 1000, "connect=3))"])
     assert (setting.value, setting.end) == ("Timeout(5,", 1)
+
+
+@pytest.mark.parametrize(("path", "before", "after"), [
+    ("a.ts", "retry: 3,", "retry: false,"),
+    ("a.ts", "retry: { limit: 3 },", "retry: false,"),
+    ("a.ts", "channel.prefetch(10)", "channel.prefetch(1)"),
+    ("a.py", "channel.basic_qos(prefetch_count=10)", "channel.basic_qos(prefetch_count=1)"),
+    ("a.py", "worker_prefetch_multiplier = 4", "worker_prefetch_multiplier = 1"),
+    ("a.yaml", "RABBITMQ_PREFETCH: 10", "RABBITMQ_PREFETCH: 1"),
+    ("a.ts", "client.setMaxRetries(3)", "client.setMaxRetries(0)"),
+    ("a.ts", "retry: (count) => count < 3,", "retry: (count) => count < 1,"),
+    ("a.py", "retry=True,", "retry=False,"),
+    ("a.yaml", "retry: true", "retry: false"),
+])
+def test_policy_is_reported(path, before, after):
+    assert [c[0] for c in _changes(path, [before], [after])] == ["changed"]

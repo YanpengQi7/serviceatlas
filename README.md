@@ -110,6 +110,8 @@ It misses:
   of a Kubernetes variable are read together.
 - settings passed as text, such as `setProperty("mail.smtp.timeout", "10000")`
 - `setTimeout(...)`, because in browser code it is nearly always a timer
+- `retry: false` that is new or gone in JavaScript and TypeScript, because it is
+  nearly always an option of a query hook. A change from or to a number is reported.
 - file types it does not read, such as `.vue`, `.sh`, `.env` and Jsonnet
 
 ## Other commands

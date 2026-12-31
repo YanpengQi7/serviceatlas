@@ -35,7 +35,9 @@ ENV_VAR = "Environment variable"
 
 # Matched against a whole identifier, e.g. `connectTimeoutMs` or `max-retries`.
 _NAME_KINDS: list[tuple[str, re.Pattern[str]]] = [
-    (QUEUE, re.compile(r"visibility_?timeout|acks_?late|auto_?ack|auto_?commit|prefetch", re.I)),
+    (QUEUE, re.compile(
+        r"visibility_?timeout|acks_?late|auto_?ack|auto_?commit"
+        r"|prefetch(_?(count|multiplier|size|limit|messages))?$", re.I)),
     (TIMEOUT, re.compile(r"time_?out|deadline", re.I)),
     (RETRY, re.compile(r"retr(y|ies)|back_?off|max_?attempts", re.I)),
     (CIRCUIT_BREAKER, re.compile(r"circuit_?breaker", re.I)),
@@ -83,6 +85,11 @@ _NAME_VALUE = re.compile(
 # Environment variables and constants: the name alone says which setting it is.
 _CONSTANT_NAME = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)+")
 _PROBE = re.compile(r"liveness|readiness|startup", re.I)
+# Interface code: `retry: false` of a query hook, `<Link prefetch={false}>` and state
+# such as `setRetryOpen(true)`. With a number it can be a policy, so that counts.
+_UI_NAME = re.compile(r"retry|prefetch|set\w*Retry\w*")
+_UI_VALUE = re.compile(
+    r"(true|false)|\{(true|false)\}(\s*/?>.*)?|(async\s+)?(\w+|\([^()]*\))\s*=>[^\d]*", re.S)
 MAX_CALL_LINES = 20
 MAX_LINE = 400  # a longer one is generated or minified
 MAX_PARENTS = 2
@@ -413,7 +420,11 @@ def _is_worth_reporting(change: SettingChange) -> bool:
     of a value, so at least one side has to be concrete."""
     if change.kind == ENV_VAR:
         return True
-    return any(_CONCRETE.search(s.value) for s in (change.before, change.after) if s)
+    values = [s.value for s in (change.before, change.after) if s]
+    if (_UI_NAME.fullmatch(change.name) and all(map(_UI_VALUE.fullmatch, values))
+            and detect_language(change.path) in {"javascript", "typescript"}):
+        return False
+    return any(map(_CONCRETE.search, values))
 
 
 def _line(setting: Setting) -> tuple[str, str]:

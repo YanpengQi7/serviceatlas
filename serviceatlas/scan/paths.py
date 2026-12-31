@@ -9,7 +9,7 @@ _TEST_RE = re.compile(
     r"|(^|/)(cypress|playwright|jest|vitest)\.config\.\w+$"
     r"|(^|/)(test_[^/]*|conftest)\.py$"
     r"|_test\.(py|go)$"
-    r"|\.(test|spec|stories|cy)\.[jt]sx?$"
+    r"|\.(test|spec|stories|cy|e2e|e2e-spec)\.[jt]sx?$"
     r"|Tests?\.java$",
 )
 _GENERATED_RE = re.compile(
