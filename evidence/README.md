@@ -32,6 +32,22 @@ period. 83 have a report, 6 of these only with rows like the wrong ones above. I
 others one setting changed (`indexReplicasCount=0`). A change without any of these words would
 have gone unnoticed, and a commit with a report can still miss a single line.
 
+**A second check**, by an AI assistant that had not written the rules, on up to 380 commits
+without merges of each of 28 other projects: argo-helm, the Helm charts of authentik, Nextcloud,
+Mastodon, Harbor, Vault, KEDA, Jaeger, OpenTelemetry, JupyterHub, Kong, APISIX, SkyWalking and
+SigNoz; docker-zulip, nextcloud/all-in-one, seata, spring-petclinic-microservices, dify, longhorn,
+hydra, gitpod, pgbouncer, thingsboard, discourse_docker, shenyu, zipkin and rook.
+
+- Rows: at most 4 per commit, then 100 at random. 91 are right. The 9 others: 2 from
+  `.cirrus.yml`, 2 from values for chart tests, 1 each from an end-to-end test, a benchmark, a
+  performance test and a shell script inside a YAML file, and 1 right setting shown as `1s"`.
+- Misses: 654 commits change a line in a configuration file, tests and CI included, with a
+  number or switch and one of the words above or `interval`. Of 200 at random, 76 have a report.
+  Of the 124 others, 2 change a setting: `workerConnections` and a bare `attempts`.
+- Changed because of it: `.cirrus.yml` and directories such as `shop-e2e/` are left out,
+  `workerConnections`, `minThreads` and `maxThreads` count, and a value inside a string ends
+  before the next parameter. The number of reports in the README is from after that.
+
 **Edge cases**, decided on the commits of the other projects:
 
 | File | Decision | Why |

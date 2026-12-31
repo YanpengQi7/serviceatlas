@@ -54,7 +54,7 @@ def test_not_a_configuration_file(path):
 
 
 @pytest.mark.parametrize("path", [
-    "ci/deploy.yaml", ".azure/templates/build.yaml", "cloudbuild.yaml", ".travis.yml", "azure-pipelines-release.yml",
+    "ci/deploy.yaml", ".cirrus.yml", "shop-e2e/cases/compose.yml", ".azure/templates/build.yaml", "cloudbuild.yaml", ".travis.yml", "azure-pipelines-release.yml",
     "bitbucket-pipelines.yml", ".packit.yaml", "Dockerfile.ci", "shop-examples/k8s/web.yaml",
     "docker-compose.integration.yml", "docker/docker-compose-ui-e2e.yaml", "compose.test.yaml", "collector.test.yaml", "config/samples/app_v1.yaml", "poetry.lock",
 ])
@@ -158,6 +158,8 @@ def test_code_is_marked():
     ("haproxy.cfg", "timeout http-keep-alive 10s  # slow", "timeout http-keep-alive", "10s"),
     ("a.yaml", 'params: "wait=green&timeout=1s"', "timeout", "1s"),
     ("a.yaml", """cmd: python -c "urlopen(u, timeout=3).read()\"""", "timeout", "3"),
+    ("a.yaml", "workerConnections: 1024", "workerConnections", "1024"),
+    ("a.yaml", "maxThreads: 5", "maxThreads", "5"),
 ])
 def test_value_ends_where_the_next_thing_starts(path, line, name, value):
     assert _rows(path, "", line) == [("added", name, None, value, True)]

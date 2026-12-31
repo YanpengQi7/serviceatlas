@@ -59,7 +59,7 @@ _NAME_KINDS: list[tuple[str, re.Pattern[str]]] = [
 ]
 # In program code these are mostly lists and counters.
 _CONFIG_CAPACITY = re.compile(
-    r"(^|_)(workers|threads|parallelism)$|^worker_(processes|connections)$|^maxconn$|^minAvailable$", re.I)
+    r"(^|_)(workers|threads|parallelism)$|^(min|max)_?threads$|^worker_?(processes|connections)$|^maxconn$|^minAvailable$", re.I)
 # Names that carry a keyword but are not settings: browser timers, error
 # classes, handlers, interface text.
 _NOT_A_SETTING = re.compile(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 _TEST_RE = re.compile(
-    r"(^|/)(([\w-]+[-_]|unit|system)?tests?|testing|testutils?|playwright|__tests__|e2e|testdata|fixtures|cypress|__mocks__|spec|docs?|([\w-]+-)?examples?|samples|example_dags)/"
+    r"(^|/)(([\w-]+[-_]|unit|system)?tests?|testing|testutils?|playwright|__tests__|([\w-]+-)?e2e|testdata|fixtures|cypress|__mocks__|spec|docs?|([\w-]+-)?examples?|samples|example_dags)/"
     r"|(^|/)(cypress|playwright|jest|vitest)\.config\.\w+$"
     r"|(^|/)(test_[^/]*|conftest)\.py$"
     r"|_test\.(py|go)$"
@@ -21,7 +21,7 @@ _GENERATED_RE = re.compile(
 )
 _CI_RE = re.compile(
     r"(^|/)(\.github|\.circleci|\.ci|ci|\.gitlab|\.azure|\.azure-pipelines|\.buildkite|\.tekton)/"
-    r"|(^|/)(\.gitlab-ci|\.travis|\.drone|\.packit|\.?appveyor|bitbucket-pipelines|cloudbuild|azure-pipelines)"
+    r"|(^|/)(\.gitlab-ci|\.travis|\.drone|\.packit|\.?appveyor|\.cirrus|bitbucket-pipelines|cloudbuild|azure-pipelines)"
     r"[\w.-]*\.ya?ml$|(^|/)Dockerfile[.-]ci$"
 )
 

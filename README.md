@@ -18,7 +18,7 @@ The report on it starts like this:
 | changed | Capacity: `index_cache.memcached.max_idle_connections` | `150` | `116` | `operations/helm/charts/mimir-distributed/values.yaml:170` |
 
 It says nothing about most pull requests, because most do not change such a
-setting: 88 of 6,460 commits in 17 projects get a report ([numbers below](#how-well-it-works)).
+setting: 239 of 10,324 commits in 28 projects get a report ([numbers below](#how-well-it-works)).
 
 It reads the diff with patterns. No model, no account and no API key are needed,
 and nothing leaves your machine.
@@ -142,21 +142,26 @@ files for tests. XML, shell scripts and Jsonnet are not read either.
 
 ## How well it works
 
-Measured on the last 380 commits of each of 17 projects that were not used while
-writing the rules, among them Helm charts of Datadog, Traefik and Ory, Zabbix, mailcow and
-Apache HertzBeat:
+Measured twice, each time on up to 380 recent commits of projects that had not been looked at
+before. The second check was made by an AI assistant that had not written the rules:
 
-| Question | Result |
-|---|---|
-| How often does it report? | 88 of 6,460 commits (1.4%). With `--include-code` 221 (3.4%). |
-| Are the rows right? | 97 of 110 random rows (88%). 8 of the 13 others are values that one project tests its charts with. |
-| What does it miss? | 132 commits change a line in a configuration file that has a number and a word such as timeout, retry, pool, probe or replica. 83 got a report. Of the other 49, one changes a setting: the replicas of a search index. |
+| Question | First check, 17 projects | Second check, 28 other projects |
+|---|---|---|
+| How often does it report? | 88 of 6,460 commits (1.4%). With `--include-code` 221 (3.4%). | 239 of 10,324 commits (2.3%). With `--include-code` 353 (3.4%). |
+| Are the rows right? | 97 of 110 random rows (88%). 8 of the 13 others are values that one project tests its charts with. | 91 of 100 random rows |
+| What does it miss? | 132 commits change a line in a configuration file that has a number and a word such as timeout, retry, pool, probe or replica. 83 got a report. Of the other 49, one changes a setting: the replicas of a search index. | Of 200 such commits, 76 got a report. Of the other 124, two change a setting. |
+
+After each check a few names were added and a few kinds of files left out because of what
+it found. The rows and the misses were judged before that, and the number of reports was counted
+after it, so that number is not from untouched projects. Nearly all rows were in
+YAML files, most of them of Helm charts. Files such as `.properties`, `.ini`, `.env` and systemd
+units are tested with written examples, but hardly occurred in the second check.
 
 If the change is in code, the default says only that something was left out. In 28
 pull requests about timeouts, retries, pools or probes, nearly all changed code: 2 get
 a report by default, 25 with `--include-code`.
 
-An AI assistant judged the rows and commits by reading the diffs, and nobody has checked it:
+AI assistants judged the rows and commits by reading the diffs, and no person has checked it:
 [the method, the edge cases and older numbers](evidence/README.md).
 
 It misses:

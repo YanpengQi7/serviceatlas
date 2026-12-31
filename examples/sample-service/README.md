@@ -13,8 +13,8 @@ the reliability signals an SRE tool should detect:
 - An external HTTP notification client with **retries + timeout + backoff**
 - Config loaded from environment variables (incl. a required secret)
 - A Dockerfile and a Kubernetes Deployment with liveness/readiness probes
-- A few **intentional failure modes** so the runbook and PR-impact reports have
-  real material (see [`sample-output/runbook.md`](sample-output/runbook.md))
+- A few **intentional failure modes**, so that the
+  [report on a change](sample-output/pr-impact.md) has real material
 
 This is illustrative code, not a runnable production service.
 
